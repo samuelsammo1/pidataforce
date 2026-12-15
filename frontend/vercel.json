@@ -5,6 +5,14 @@
       "destination": "https://pidataforce.onrender.com/openapi.json"
     },
     {
+      "source": "/health",
+      "destination": "https://pidataforce.onrender.com/health"
+    },
+    {
+      "source": "/",
+      "destination": "https://pidataforce.onrender.com/"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "https://pidataforce.onrender.com/$1"
     }
