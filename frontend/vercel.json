@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://pidataforce.onrender.com/$1"
+    }
+  ]
+}
