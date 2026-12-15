@@ -1,0 +1,58 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+service-account.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+*.egg-info/
+
+# Node and frontend builds
+node_modules/
+dist/
+build/
+*.log
+npm-debug.log*
+
+# Local AI assistant configuration
+.claude/
+
+# Vite temporary cache
+.vite/
+
+# IDE and local settings
+.vscode/
+.idea/
+*.swp
+*.swo
+.claude/settings.local.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Databases and local data
+*.db
+*.sqlite
+*.sqlite3
+
+# Local Pi onboarding configuration
+.pi-onboard.json
+
+# Build and cache artifacts
+.cache/

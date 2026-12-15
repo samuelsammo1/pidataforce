@@ -1,0 +1,51 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.rewards-page {
+  @apply max-w-7xl mx-auto py-6;
+}
+
+.rewards-grid {
+  @apply grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mt-6;
+}
+
+.reward-card {
+  @apply bg-white p-6 rounded-lg shadow-sm border border-gray-200 flex flex-col justify-between;
+}
+
+.reward-amount {
+  @apply text-xl font-bold text-indigo-600 my-4;
+}
+
+.claim-button {
+  @apply w-full py-2 px-4 rounded font-medium transition-colors duration-200;
+}
+
+.claim-button.active {
+  @apply bg-indigo-600 text-white hover:bg-indigo-700;
+}
+
+.claim-button.disabled {
+  @apply bg-gray-200 text-gray-500 cursor-not-allowed;
+}
+
+.payment-status {
+  @apply mt-4 text-sm font-medium p-2 rounded text-center;
+}
+
+.payment-status.approving {
+  @apply bg-blue-50 text-blue-700;
+}
+
+.payment-status.completing {
+  @apply bg-yellow-50 text-yellow-700;
+}
+
+.payment-status.completed {
+  @apply bg-green-50 text-green-700;
+}
+
+.payment-status.error {
+  @apply bg-red-50 text-red-700;
+}
