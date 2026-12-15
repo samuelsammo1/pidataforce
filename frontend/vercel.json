@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/openapi.json",
+      "destination": "https://pidataforce.onrender.com/openapi.json"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "https://pidataforce.onrender.com/$1"
     }
