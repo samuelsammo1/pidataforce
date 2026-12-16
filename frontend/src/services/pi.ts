@@ -1,20 +1,6 @@
-/** Pi Network SDK service for frontend integration */
+/** Pi Network SDK service for Sandbox authentication. */
 
-interface PiPaymentCallbacks {
-  onReadyForServerApproval: (paymentId: string) => void;
-  onReadyForServerCompletion: (paymentId: string, txId: string) => void;
-  onPaymentError: (error: Error) => void;
-  onPaymentCancelled: () => void;
-  onPaymentComplete: () => void;
-}
-
-interface PiPayment {
-  amount: number;
-  memo?: string;
-  context: string;
-  uuid: string;
-}
-interface PiAuthResult {
+export interface PiAuthResult {
   accessToken: string;
   user: {
     uid: string;
@@ -24,78 +10,34 @@ interface PiAuthResult {
 
 export class PiService {
   private isInitialized = false;
-  private version = '2.0';
+  private readonly version = '2.0';
 
-  constructor() {
+  async initialize(): Promise<void> {
     if (typeof window === 'undefined' || !window.Pi) {
-      console.warn('Pi SDK not available');
+      throw new Error('Pi SDK not available. Open PiDataForce in Pi Browser.');
     }
-  }
 
-  async initialize(): Promise<boolean> {
-    if (typeof window === 'undefined' || !window.Pi) {
-      return false;
-    }
+    if (this.isInitialized) return;
 
     try {
       await window.Pi.init({ version: this.version, sandbox: true });
       this.isInitialized = true;
-      return true;
     } catch (error) {
       console.error('Failed to initialize Pi SDK:', error);
-      return false;
+      throw new Error('Could not initialize Pi SDK. Confirm Pi Browser Sandbox is enabled.');
     }
   }
 
-async authenticate(
-  scopes: string[] = ['username', 'payments']
-): Promise<PiAuthResult> {
-  if (!this.isInitialized) {
-    const initialized = await this.initialize();
-
-    if (!initialized) {
-      throw new Error('Pi SDK initialization failed');
-    }
-  }
-
-  if (typeof window === 'undefined' || !window.Pi) {
-    throw new Error('Pi SDK not available');
-  }
-
-  return window.Pi.authenticate(scopes, (payment) => {
-    console.warn('Incomplete Pi payment detected:', payment);
-  });
-}
-
-  createPayment(
-    payment: PiPayment,
-    callbacks: PiPaymentCallbacks
-  ): string | null {
-    if (!this.isInitialized && typeof window !== 'undefined' && window.Pi) {
-      window.Pi.init({ version: this.version, sandbox: true });
-      this.isInitialized = true;
-    }
+  async authenticate(scopes: string[] = ['username']): Promise<PiAuthResult> {
+    await this.initialize();
 
     if (typeof window === 'undefined' || !window.Pi) {
-      callbacks.onPaymentError(new Error('Pi SDK not available'));
-      return null;
+      throw new Error('Pi SDK not available. Open PiDataForce in Pi Browser.');
     }
 
-    const wrappedCallbacks = {
-      onReadyForServerApproval: callbacks.onReadyForServerApproval,
-      onReadyForServerCompletion: callbacks.onReadyForServerCompletion,
-      onPaymentError: callbacks.onPaymentError,
-      onPaymentCancelled: callbacks.onPaymentCancelled,
-      onPaymentComplete: callbacks.onPaymentComplete,
-    };
-
-    try {
-      const paymentId = window.Pi.createPayment(payment, wrappedCallbacks);
-      return paymentId;
-    } catch (error) {
-      callbacks.onPaymentError(error instanceof Error ? error : new Error('Failed to create payment'));
-      return null;
-    }
+    return window.Pi.authenticate(scopes, (payment) => {
+      console.warn('Incomplete Pi payment detected:', payment);
+    });
   }
 }
 
@@ -104,13 +46,9 @@ declare global {
     Pi?: {
       init: (options: { version: string; sandbox: boolean }) => Promise<void>;
       authenticate: (
-  scopes: string[],
-  onIncompletePaymentFound?: (payment: unknown) => void
-) => Promise<PiAuthResult>;
-      createPayment: (
-        payment: PiPayment,
-        callbacks: PiPaymentCallbacks
-      ) => string;
+        scopes: string[],
+        onIncompletePaymentFound?: (payment: unknown) => void
+      ) => Promise<PiAuthResult>;
     };
   }
 }
