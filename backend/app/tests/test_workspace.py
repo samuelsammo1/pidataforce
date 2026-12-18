@@ -30,14 +30,28 @@ def client():
     def override_get_db():
         yield db
 
+    active_user = [user]
+
     def override_current_user():
-        return user
+        return active_user[0]
+
+    def switch_test_user(new_user):
+        db.add(new_user)
+        db.commit()
+        active_user[0] = new_user
+
+    app.state.switch_test_user = switch_test_user
+    app.state.owner_test_user = user
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_current_user
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+    if hasattr(app.state, "switch_test_user"):
+        del app.state.switch_test_user
+    if hasattr(app.state, "owner_test_user"):
+        del app.state.owner_test_user
     db.close()
     Base.metadata.drop_all(bind=engine)
 
@@ -162,6 +176,9 @@ def test_publish_claim_submit_and_review_flow(client):
     assert marketplace.status_code == 200
     assert any(item["id"] == task["id"] for item in marketplace.json())
 
+    contributor = User(id="test-contributor-2", pi_uid="pi-contributor-2", username="contributor2")
+    app.state.switch_test_user(contributor)
+
     claimed = client.post(f"/v1/workspace/tasks/{task['id']}/claim")
     assert claimed.status_code == 201
     claim_id = claimed.json()["id"]
@@ -176,6 +193,7 @@ def test_publish_claim_submit_and_review_flow(client):
     assert submitted.status_code == 201
     submission_id = submitted.json()["id"]
 
+    app.state.switch_test_user(app.state.owner_test_user)
     review_queue = client.get(
         f"/v1/workspace/organizations/{project['organization_id']}/submissions"
     )
