@@ -19,7 +19,7 @@ services:
       - key: PI_APP_ID
         value: 6b0c8250ea735bb5a10b4f00
       - key: FRONTEND_URL
-        value: https://pidataforce.vercel.app
+        value: https://pidataforce-platform.vercel.app
 
 databases:
   - name: pidataforce-db
