@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import and_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -256,7 +257,18 @@ def list_marketplace_tasks(
         db.query(Task)
         .join(Project, Project.id == Task.project_id)
         .join(Organization, Organization.id == Project.organization_id)
-        .filter(Task.status == "published", Organization.owner_id != current_user.id)
+        .outerjoin(
+            OrganizationMember,
+            and_(
+                OrganizationMember.organization_id == Organization.id,
+                OrganizationMember.user_id == current_user.id,
+            ),
+        )
+        .filter(
+            Task.status == "published",
+            Organization.owner_id != current_user.id,
+            OrganizationMember.id.is_(None),
+        )
         .order_by(Task.created_at.desc())
         .all()
     )
@@ -268,12 +280,17 @@ def claim_task(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    task = db.get(Task, task_id)
+    # Lock the task row so concurrent claims serialize on databases that support
+    # SELECT ... FOR UPDATE. The partial unique index is the final concurrency guard.
+    task = db.query(Task).filter(Task.id == task_id).with_for_update().first()
     if task is None or task.status != "published":
         raise HTTPException(status_code=404, detail="Published task not found")
     organization = _task_organization(db, task)
-    if organization.owner_id == current_user.id:
-        raise HTTPException(status_code=403, detail="Task owners cannot claim their own tasks")
+    membership = db.query(OrganizationMember).filter_by(
+        organization_id=organization.id, user_id=current_user.id
+    ).first()
+    if organization.owner_id == current_user.id or membership is not None:
+        raise HTTPException(status_code=403, detail="Organization members cannot claim their own tasks")
     claim = TaskClaim(task_id=task.id, contributor_id=current_user.id, status="claimed")
     task.status = "claimed"
     try:
@@ -358,6 +375,8 @@ def review_submission(
     submission.reviewer_id = current_user.id
     submission.review_note = payload.review_note
     submission.reviewed_at = datetime.now(timezone.utc)
+    # Rejected claims become historical records; a new active claim may then
+    # be created without deleting the previous contributor's submission.
     claim.status = payload.decision
     task.status = "completed" if payload.decision == "approved" else "published"
     db.commit()
