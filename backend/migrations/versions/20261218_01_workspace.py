@@ -102,7 +102,14 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["task_id"], ["tasks.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["contributor_id"], ["users.id"], ondelete="RESTRICT"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("task_id", name="uq_task_single_claim"),
+    )
+    op.create_index(
+        "uq_task_active_claim",
+        "task_claims",
+        ["task_id"],
+        unique=True,
+        postgresql_where=sa.text("status IN ('claimed', 'submitted')"),
+        sqlite_where=sa.text("status IN ('claimed', 'submitted')"),
     )
     op.create_index("ix_task_claims_task_id", "task_claims", ["task_id"])
     op.create_index("ix_task_claims_contributor_id", "task_claims", ["contributor_id"])
@@ -136,6 +143,7 @@ def downgrade() -> None:
     op.drop_table("task_submissions")
     op.drop_index("ix_task_claims_contributor_id", table_name="task_claims")
     op.drop_index("ix_task_claims_task_id", table_name="task_claims")
+    op.drop_index("uq_task_active_claim", table_name="task_claims")
     op.drop_table("task_claims")
     op.drop_index("ix_tasks_project_id", table_name="tasks")
     op.drop_table("tasks")
