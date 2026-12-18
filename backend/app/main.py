@@ -15,6 +15,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
+        "https://pidataforce-platform.vercel.app",
         "https://pidataforce.vercel.app",
         "http://localhost:5173",
     ],
