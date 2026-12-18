@@ -138,3 +138,53 @@ def test_invalid_task_type_is_rejected(client):
 def test_unknown_project_returns_404(client):
     response = client.get("/v1/workspace/projects/missing/datasets")
     assert response.status_code == 404
+
+
+def test_publish_claim_submit_and_review_flow(client):
+    project = create_project(client)
+    task_response = client.post(
+        f"/v1/workspace/projects/{project['id']}/tasks",
+        json={
+            "title": "Classify images",
+            "instructions": "Classify each image as indoor or outdoor.",
+            "task_type": "classification",
+            "reward_amount": "0.500000",
+        },
+    )
+    assert task_response.status_code == 201
+    task = task_response.json()
+
+    published = client.post(f"/v1/workspace/tasks/{task['id']}/publish", json={})
+    assert published.status_code == 200
+    assert published.json()["status"] == "published"
+
+    marketplace = client.get("/v1/workspace/marketplace/tasks")
+    assert marketplace.status_code == 200
+    assert any(item["id"] == task["id"] for item in marketplace.json())
+
+    claimed = client.post(f"/v1/workspace/tasks/{task['id']}/claim")
+    assert claimed.status_code == 201
+    claim_id = claimed.json()["id"]
+
+    duplicate_claim = client.post(f"/v1/workspace/tasks/{task['id']}/claim")
+    assert duplicate_claim.status_code == 404 or duplicate_claim.status_code == 409
+
+    submitted = client.post(
+        f"/v1/workspace/claims/{claim_id}/submissions",
+        json={"content": "Indoor"},
+    )
+    assert submitted.status_code == 201
+    submission_id = submitted.json()["id"]
+
+    review_queue = client.get(
+        f"/v1/workspace/organizations/{project['organization_id']}/submissions"
+    )
+    assert review_queue.status_code == 200
+    assert any(item["id"] == submission_id for item in review_queue.json())
+
+    reviewed = client.post(
+        f"/v1/workspace/submissions/{submission_id}/review",
+        json={"decision": "approved", "review_note": "Looks correct"},
+    )
+    assert reviewed.status_code == 200
+    assert reviewed.json()["status"] == "approved"
