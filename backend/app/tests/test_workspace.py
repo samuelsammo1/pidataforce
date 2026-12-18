@@ -42,6 +42,7 @@ def client():
 
     app.state.switch_test_user = switch_test_user
     app.state.owner_test_user = user
+    app.state.testing_db = db
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_current_user
@@ -52,6 +53,8 @@ def client():
         del app.state.switch_test_user
     if hasattr(app.state, "owner_test_user"):
         del app.state.owner_test_user
+    if hasattr(app.state, "testing_db"):
+        del app.state.testing_db
     db.close()
     Base.metadata.drop_all(bind=engine)
 
@@ -231,10 +234,9 @@ def test_organization_member_cannot_claim_or_view_own_org_tasks(client):
 
     member = User(id="test-member-3", pi_uid="pi-member-3", username="orgmember")
     app.state.switch_test_user(member)
-    db = TestingSession()
+    db = app.state.testing_db
     db.add(OrganizationMember(organization_id=organization_id, user_id=member.id, role="member"))
     db.commit()
-    db.close()
 
     marketplace = client.get("/v1/workspace/marketplace/tasks")
     assert marketplace.status_code == 200
