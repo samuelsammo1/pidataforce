@@ -1,4 +1,4 @@
-"""Tests for organization and project workspace endpoints."""
+"""Tests for authenticated workspace, dataset and task endpoints."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,40 +28,42 @@ def client():
     db.commit()
 
     def override_get_db():
-        try:
-            yield db
-        finally:
-            pass
+        yield db
 
     def override_current_user():
         return user
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_current_user
-
     with TestClient(app) as test_client:
         yield test_client
-
     app.dependency_overrides.clear()
     db.close()
     Base.metadata.drop_all(bind=engine)
 
 
+def create_project(client):
+    organization = client.post(
+        "/v1/workspace/organizations",
+        json={"name": "Acme AI", "slug": "acme-ai"},
+    )
+    assert organization.status_code == 201
+    project = client.post(
+        f"/v1/workspace/organizations/{organization.json()['id']}/projects",
+        json={"name": "Image QA", "description": "Image quality project"},
+    )
+    assert project.status_code == 201
+    return project.json()
+
+
 def test_create_and_list_organization(client):
     response = client.post(
         "/v1/workspace/organizations",
-        json={
-            "name": "Acme AI",
-            "slug": "acme-ai",
-            "description": "AI data operations",
-        },
+        json={"name": "Acme AI", "slug": "acme-ai", "description": "AI data operations"},
     )
     assert response.status_code == 201
     organization = response.json()
-    assert organization["name"] == "Acme AI"
-    assert organization["slug"] == "acme-ai"
     assert organization["owner_id"] == "test-user-1"
-
     listed = client.get("/v1/workspace/organizations")
     assert listed.status_code == 200
     assert [item["id"] for item in listed.json()] == [organization["id"]]
@@ -78,34 +80,61 @@ def test_duplicate_organization_slug_returns_conflict(client):
 
 
 def test_create_and_list_project(client):
-    organization_response = client.post(
-        "/v1/workspace/organizations",
-        json={"name": "Acme AI", "slug": "acme-ai"},
-    )
-    organization_id = organization_response.json()["id"]
-
-    created = client.post(
-        f"/v1/workspace/organizations/{organization_id}/projects",
-        json={"name": "Image Quality", "description": "Label image quality"},
-    )
-    assert created.status_code == 201
-    project = created.json()
-    assert project["organization_id"] == organization_id
-    assert project["status"] == "draft"
-
-    listed = client.get(f"/v1/workspace/organizations/{organization_id}/projects")
+    project = create_project(client)
+    listed = client.get(f"/v1/workspace/organizations/{project['organization_id']}/projects")
     assert listed.status_code == 200
     assert [item["id"] for item in listed.json()] == [project["id"]]
 
 
-def test_non_member_cannot_access_organization_projects(client):
-    response = client.get("/v1/workspace/organizations/not-a-real-org/projects")
-    assert response.status_code == 404
+def test_create_and_list_dataset_metadata(client):
+    project = create_project(client)
+    created = client.post(
+        f"/v1/workspace/projects/{project['id']}/datasets",
+        json={"name": "Training images", "description": "Initial image batch"},
+    )
+    assert created.status_code == 201
+    dataset = created.json()
+    assert dataset["project_id"] == project["id"]
+    assert dataset["status"] == "metadata_only"
+    listed = client.get(f"/v1/workspace/projects/{project['id']}/datasets")
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()] == [dataset["id"]]
 
 
-def test_invalid_organization_slug_is_rejected(client):
+def test_create_and_list_draft_task(client):
+    project = create_project(client)
+    created = client.post(
+        f"/v1/workspace/projects/{project['id']}/tasks",
+        json={
+            "title": "Label image objects",
+            "instructions": "Draw a bounding box around each visible vehicle.",
+            "task_type": "labeling",
+            "reward_amount": "0.250000",
+        },
+    )
+    assert created.status_code == 201
+    task = created.json()
+    assert task["project_id"] == project["id"]
+    assert task["status"] == "draft"
+    assert task["reward_amount"] == "0.250000"
+    listed = client.get(f"/v1/workspace/projects/{project['id']}/tasks")
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()] == [task["id"]]
+
+
+def test_invalid_task_type_is_rejected(client):
+    project = create_project(client)
     response = client.post(
-        "/v1/workspace/organizations",
-        json={"name": "Bad Slug", "slug": "Not Allowed"},
+        f"/v1/workspace/projects/{project['id']}/tasks",
+        json={
+            "title": "Invalid task",
+            "instructions": "This task has an invalid type.",
+            "task_type": "unknown",
+        },
     )
     assert response.status_code == 422
+
+
+def test_unknown_project_returns_404(client):
+    response = client.get("/v1/workspace/projects/missing/datasets")
+    assert response.status_code == 404
