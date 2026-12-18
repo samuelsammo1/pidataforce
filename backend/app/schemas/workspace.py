@@ -1,7 +1,8 @@
-"""Pydantic schemas for organization and project APIs."""
+"""Pydantic schemas for organization, project, dataset and task APIs."""
 
 from datetime import datetime
-from pydantic import BaseModel, Field, ConfigDict
+from decimal import Decimal
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class OrganizationCreate(BaseModel):
@@ -32,5 +33,41 @@ class ProjectRead(BaseModel):
     name: str
     description: str | None
     status: str
+    created_by_id: str
+    created_at: datetime
+
+
+class DatasetCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=180)
+    description: str | None = Field(default=None, max_length=4000)
+
+
+class DatasetRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    project_id: str
+    name: str
+    description: str | None
+    status: str
+    created_by_id: str
+    created_at: datetime
+
+
+class TaskCreate(BaseModel):
+    title: str = Field(min_length=3, max_length=180)
+    instructions: str = Field(min_length=10, max_length=12000)
+    task_type: str = Field(default="labeling", pattern=r"^(labeling|classification|validation|transcription)$")
+    reward_amount: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=6)
+
+
+class TaskRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    project_id: str
+    title: str
+    instructions: str
+    task_type: str
+    status: str
+    reward_amount: str | None
     created_by_id: str
     created_at: datetime
