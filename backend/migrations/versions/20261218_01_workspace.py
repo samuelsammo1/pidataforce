@@ -92,8 +92,51 @@ def upgrade() -> None:
     )
     op.create_index("ix_tasks_project_id", "tasks", ["project_id"])
 
+    op.create_table(
+        "task_claims",
+        sa.Column("id", sa.String(), nullable=False),
+        sa.Column("task_id", sa.String(), nullable=False),
+        sa.Column("contributor_id", sa.String(), nullable=False),
+        sa.Column("status", sa.String(length=24), nullable=False),
+        sa.Column("claimed_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(["task_id"], ["tasks.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["contributor_id"], ["users.id"], ondelete="RESTRICT"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("task_id", name="uq_task_single_claim"),
+    )
+    op.create_index("ix_task_claims_task_id", "task_claims", ["task_id"])
+    op.create_index("ix_task_claims_contributor_id", "task_claims", ["contributor_id"])
+
+    op.create_table(
+        "task_submissions",
+        sa.Column("id", sa.String(), nullable=False),
+        sa.Column("claim_id", sa.String(), nullable=False),
+        sa.Column("contributor_id", sa.String(), nullable=False),
+        sa.Column("content", sa.Text(), nullable=False),
+        sa.Column("status", sa.String(length=24), nullable=False),
+        sa.Column("reviewer_id", sa.String(), nullable=True),
+        sa.Column("review_note", sa.Text(), nullable=True),
+        sa.Column("submitted_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.ForeignKeyConstraint(["claim_id"], ["task_claims.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["contributor_id"], ["users.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["reviewer_id"], ["users.id"], ondelete="RESTRICT"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("claim_id", name="uq_submission_per_claim"),
+    )
+    op.create_index("ix_task_submissions_claim_id", "task_submissions", ["claim_id"])
+    op.create_index("ix_task_submissions_contributor_id", "task_submissions", ["contributor_id"])
+    op.create_index("ix_task_submissions_status", "task_submissions", ["status"])
+
 
 def downgrade() -> None:
+    op.drop_index("ix_task_submissions_status", table_name="task_submissions")
+    op.drop_index("ix_task_submissions_contributor_id", table_name="task_submissions")
+    op.drop_index("ix_task_submissions_claim_id", table_name="task_submissions")
+    op.drop_table("task_submissions")
+    op.drop_index("ix_task_claims_contributor_id", table_name="task_claims")
+    op.drop_index("ix_task_claims_task_id", table_name="task_claims")
+    op.drop_table("task_claims")
     op.drop_index("ix_tasks_project_id", table_name="tasks")
     op.drop_table("tasks")
     op.drop_index("ix_datasets_project_id", table_name="datasets")
