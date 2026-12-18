@@ -172,12 +172,17 @@ def test_publish_claim_submit_and_review_flow(client):
     assert published.status_code == 200
     assert published.json()["status"] == "published"
 
-    marketplace = client.get("/v1/workspace/marketplace/tasks")
-    assert marketplace.status_code == 200
-    assert any(item["id"] == task["id"] for item in marketplace.json())
+    # Organization owners should not see their own tasks in the contributor marketplace.
+    owner_marketplace = client.get("/v1/workspace/marketplace/tasks")
+    assert owner_marketplace.status_code == 200
+    assert all(item["id"] != task["id"] for item in owner_marketplace.json())
 
     contributor = User(id="test-contributor-2", pi_uid="pi-contributor-2", username="contributor2")
     app.state.switch_test_user(contributor)
+
+    marketplace = client.get("/v1/workspace/marketplace/tasks")
+    assert marketplace.status_code == 200
+    assert any(item["id"] == task["id"] for item in marketplace.json())
 
     claimed = client.post(f"/v1/workspace/tasks/{task['id']}/claim")
     assert claimed.status_code == 201
