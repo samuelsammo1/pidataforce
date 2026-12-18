@@ -1,13 +1,12 @@
-# Render Blueprint for PiDataForce
-# Review the selected Render service/database plans before provisioning.
+# Render Blueprint for PiDataForce (free prototype deployment)
 services:
   - type: web
     name: pidataforce
     runtime: python
+    plan: free
     region: frankfurt
     rootDir: backend
-    buildCommand: pip install .
-    preDeployCommand: alembic upgrade head
+    buildCommand: pip install . && alembic upgrade head
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
@@ -26,4 +25,5 @@ databases:
   - name: pidataforce-db
     databaseName: pidataforce
     user: pidataforce
+    plan: free
     region: frankfurt
