@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    Column, String, DateTime, ForeignKey, Text, UniqueConstraint,
+    Column, String, DateTime, ForeignKey, Text, UniqueConstraint, Index, text,
 )
 from sqlalchemy.orm import relationship
 
@@ -85,7 +85,13 @@ class Task(Base):
 class TaskClaim(Base):
     __tablename__ = "task_claims"
     __table_args__ = (
-        UniqueConstraint("task_id", name="uq_task_single_claim"),
+        Index(
+            "uq_task_active_claim",
+            "task_id",
+            unique=True,
+            postgresql_where=text("status IN ('claimed', 'submitted')"),
+            sqlite_where=text("status IN ('claimed', 'submitted')"),
+        ),
     )
 
     id = Column(String, primary_key=True, default=_uuid)
