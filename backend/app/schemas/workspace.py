@@ -78,6 +78,7 @@ class TaskPublish(BaseModel):
 
 
 class TaskClaimRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: str
     task_id: str
     status: str
