@@ -71,3 +71,36 @@ class TaskRead(BaseModel):
     reward_amount: str | None
     created_by_id: str
     created_at: datetime
+
+
+class TaskPublish(BaseModel):
+    status: str = Field(default="published", pattern=r"^published$")
+
+
+class TaskClaimRead(BaseModel):
+    id: str
+    task_id: str
+    status: str
+    claimed_at: datetime
+
+
+class SubmissionCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=20000)
+
+
+class SubmissionReview(BaseModel):
+    decision: str = Field(pattern=r"^(approved|rejected)$")
+    review_note: str | None = Field(default=None, max_length=4000)
+
+
+class SubmissionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    claim_id: str
+    contributor_id: str
+    content: str
+    status: str
+    reviewer_id: str | None
+    review_note: str | None
+    submitted_at: datetime
+    reviewed_at: datetime | None
