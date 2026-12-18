@@ -9,7 +9,7 @@ import {
   PiPaymentCompleteResponse,
 } from '../types/marketplace';
 
-const API_BASE_URL = '/api';
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\\/$/, '');
 
 // Used for public requests, including initial Pi authentication.
 export const publicApiClient = axios.create({
