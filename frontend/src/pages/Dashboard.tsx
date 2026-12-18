@@ -1,169 +1,194 @@
-import React, { useState } from 'react';
+import React, { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { apiClient } from '../api/client';
 import { Rewards } from './Rewards';
 
-type Section =
-  | 'Overview'
-  | 'Organizations'
-  | 'Projects'
-  | 'Tasks'
-  | 'Datasets'
-  | 'Submissions'
-  | 'Marketplace'
-  | 'Contributors'
-  | 'Earnings'
-  | 'Settings';
+type Section = 'Overview' | 'Organizations' | 'Projects' | 'Tasks' | 'Datasets' | 'Submissions' | 'Marketplace' | 'Contributors' | 'Earnings' | 'Settings';
+type Organization = { id: string; name: string; slug: string; description: string | null; owner_id: string; created_at: string };
+type Project = { id: string; organization_id: string; name: string; description: string | null; status: string; created_by_id: string; created_at: string };
+type Dataset = { id: string; project_id: string; name: string; description: string | null; status: string; created_by_id: string; created_at: string };
+type Task = { id: string; project_id: string; title: string; instructions: string; task_type: string; status: string; reward_amount: string | null; created_by_id: string; created_at: string };
+type Submission = { id: string; claim_id: string; contributor_id: string; content: string; status: string; reviewer_id: string | null; review_note: string | null; submitted_at: string; reviewed_at: string | null };
 
 const navigation: { label: Section; icon: string; group: string }[] = [
-  { label: 'Overview', icon: '▦', group: 'WORKSPACE' },
-  { label: 'Organizations', icon: '▣', group: 'WORKSPACE' },
-  { label: 'Projects', icon: '◫', group: 'WORKSPACE' },
-  { label: 'Tasks', icon: '☷', group: 'WORKSPACE' },
-  { label: 'Datasets', icon: '▤', group: 'WORKSPACE' },
-  { label: 'Submissions', icon: '✓', group: 'WORKSPACE' },
-  { label: 'Marketplace', icon: '◇', group: 'CONTRIBUTIONS' },
-  { label: 'Contributors', icon: '♙', group: 'CONTRIBUTIONS' },
-  { label: 'Earnings', icon: '◉', group: 'CONTRIBUTIONS' },
-  { label: 'Settings', icon: '⚙', group: 'ACCOUNT' },
+  { label: 'Overview', icon: '▦', group: 'WORKSPACE' }, { label: 'Organizations', icon: '▣', group: 'WORKSPACE' },
+  { label: 'Projects', icon: '◫', group: 'WORKSPACE' }, { label: 'Tasks', icon: '☷', group: 'WORKSPACE' },
+  { label: 'Datasets', icon: '▤', group: 'WORKSPACE' }, { label: 'Submissions', icon: '✓', group: 'WORKSPACE' },
+  { label: 'Marketplace', icon: '◇', group: 'CONTRIBUTIONS' }, { label: 'Contributors', icon: '♙', group: 'CONTRIBUTIONS' },
+  { label: 'Earnings', icon: '◉', group: 'CONTRIBUTIONS' }, { label: 'Settings', icon: '⚙', group: 'ACCOUNT' },
 ];
-
 const descriptions: Record<Section, string> = {
-  Overview: 'Your AI data operations at a glance.',
-  Organizations: 'Create and manage the teams that own your data projects.',
-  Projects: 'Organize datasets, instructions, budgets, and task batches.',
-  Tasks: 'Create labeling, classification, and validation work.',
-  Datasets: 'Keep source data and task-ready dataset versions organized.',
-  Submissions: 'Review contributor work and track quality decisions.',
-  Marketplace: 'Discover available data work and contribution opportunities.',
-  Contributors: 'Review contributor participation and quality performance.',
-  Earnings: 'Track approved rewards and Pi payout activity.',
-  Settings: 'Manage your profile and workspace preferences.',
+  Overview: 'Your AI data operations at a glance.', Organizations: 'Create and manage the teams that own your data projects.',
+  Projects: 'Organize datasets, instructions, budgets, and task batches.', Tasks: 'Create and publish labeling, classification, and validation work.',
+  Datasets: 'Register source datasets and organize task-ready data.', Submissions: 'Review contributor work and record quality decisions.',
+  Marketplace: 'Discover available data work and contribution opportunities.', Contributors: 'Contributor participation and quality performance.',
+  Earnings: 'Track approved rewards. Pi payouts are currently disabled.', Settings: 'Manage your profile and workspace preferences.',
 };
-
-const EmptyState: React.FC<{ title: string; detail: string }> = ({ title, detail }) => (
-  <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-violet-50 text-2xl text-violet-700">＋</div>
-    <h3 className="text-base font-semibold text-slate-900">{title}</h3>
-    <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-500">{detail}</p>
-    <p className="mt-4 text-xs font-medium uppercase tracking-wide text-amber-700">Backend workflow not connected yet</p>
-  </div>
-);
-
-const Metric: React.FC<{ label: string; hint: string }> = ({ label, hint }) => (
-  <div className="rounded-2xl border border-slate-200 bg-white p-5">
-    <p className="text-sm font-medium text-slate-500">{label}</p>
-    <p className="mt-3 text-3xl font-semibold tracking-tight text-slate-400">—</p>
-    <p className="mt-2 text-xs text-slate-400">{hint}</p>
-  </div>
-);
+const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100';
+const buttonClass = 'rounded-xl bg-violet-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50';
+const panelClass = 'rounded-2xl border border-slate-200 bg-white p-5 sm:p-6';
+const formatDate = (value: string) => new Date(value).toLocaleDateString();
 
 export const Dashboard: React.FC<{ username: string | null }> = ({ username }) => {
   const [active, setActive] = useState<Section>('Overview');
-  const groups = ['WORKSPACE', 'CONTRIBUTIONS', 'ACCOUNT'];
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [datasets, setDatasets] = useState<Dataset[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [marketplace, setMarketplace] = useState<Task[]>([]);
+  const [organizationId, setOrganizationId] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [orgForm, setOrgForm] = useState({ name: '', slug: '', description: '' });
+  const [projectForm, setProjectForm] = useState({ name: '', description: '' });
+  const [datasetForm, setDatasetForm] = useState({ name: '', description: '' });
+  const [taskForm, setTaskForm] = useState({ title: '', instructions: '', task_type: 'labeling', reward_amount: '' });
 
-  const renderContent = () => {
-    if (active === 'Marketplace') {
-      return (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
-          <Rewards rewards={[]} onRefresh={() => undefined} />
-          <p className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-800">
-            Marketplace listings will appear here when the authenticated marketplace API is connected.
-            Pi claiming and payouts remain disabled.
-          </p>
-        </div>
-      );
-    }
+  const selectedOrganization = organizations.find((item) => item.id === organizationId);
+  const selectedProject = projects.find((item) => item.id === projectId);
 
-    if (active === 'Overview') {
-      return (
-        <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Metric label="Organizations" hint="Organizations you belong to" />
-            <Metric label="Active projects" hint="Projects in progress" />
-            <Metric label="Open tasks" hint="Tasks available to contributors" />
-            <Metric label="Pending reviews" hint="Submissions awaiting review" />
-          </div>
-          <div className="mt-6 grid gap-5 xl:grid-cols-3">
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-2">
-              <h3 className="font-semibold text-slate-900">Getting started</h3>
-              <ol className="mt-4 space-y-4 text-sm text-slate-600">
-                <li className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-50 font-semibold text-emerald-700">1</span><span><strong className="text-slate-800">Pi account connected</strong><br />Your Pi identity is authenticated for this session.</span></li>
-                <li className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-violet-50 font-semibold text-violet-700">2</span><span><strong className="text-slate-800">Create an organization</strong><br />Organization creation and membership management are the next backend milestone.</span></li>
-                <li className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 font-semibold text-slate-500">3</span><span><strong className="text-slate-800">Launch a data project</strong><br />Add datasets, define task instructions, and configure review rules.</span></li>
-                <li className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 font-semibold text-slate-500">4</span><span><strong className="text-slate-800">Review work and rewards</strong><br />Approve submissions before any reward or payout workflow is enabled.</span></li>
-              </ol>
-            </div>
-            <div className="rounded-2xl border border-slate-200 bg-white p-6">
-              <h3 className="font-semibold text-slate-900">Platform status</h3>
-              <div className="mt-4 space-y-4 text-sm">
-                <div className="flex items-center justify-between gap-3"><span className="text-slate-600">Pi authentication</span><span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">Connected</span></div>
-                <div className="flex items-center justify-between gap-3"><span className="text-slate-600">Organizations API</span><span className="text-xs font-medium text-amber-700">Pending</span></div>
-                <div className="flex items-center justify-between gap-3"><span className="text-slate-600">Task workflows</span><span className="text-xs font-medium text-amber-700">Pending</span></div>
-                <div className="flex items-center justify-between gap-3"><span className="text-slate-600">Pi payouts</span><span className="text-xs font-medium text-slate-500">Disabled</span></div>
-              </div>
-            </div>
-          </div>
-        </>
-      );
-    }
+  const loadOrganizations = useCallback(async () => {
+    const response = await apiClient.get<Organization[]>('/v1/workspace/organizations');
+    setOrganizations(response.data);
+    setOrganizationId((current) => response.data.some((item) => item.id === current) ? current : response.data[0]?.id || '');
+  }, []);
 
-    const copy: Record<Exclude<Section, 'Overview' | 'Marketplace'>, [string, string]> = {
-      Organizations: ['No organizations yet', 'Organization creation, invitations, roles, and membership will be available after the organization API is implemented.'],
-      Projects: ['No projects yet', 'Projects will belong to an organization and contain datasets, task batches, instructions, and review settings.'],
-      Tasks: ['No tasks available yet', 'Task creation, assignment, claiming, deadlines, and completion tracking are not connected yet.'],
-      Datasets: ['No datasets uploaded', 'Dataset upload, file validation, versioning, and secure access controls are planned for this workspace.'],
-      Submissions: ['No submissions yet', 'Contributor submissions and reviewer decisions will appear here once task workflows are connected.'],
-      Contributors: ['Contributor directory is not available yet', 'Organization owners will be able to view members, contribution history, and quality metrics here.'],
-      Earnings: ['No earnings to display', 'Approved reward balances and transaction history will appear here. Pi payouts are intentionally disabled.'],
-      Settings: ['Workspace settings are coming next', 'Profile, organization preferences, member roles, and notification settings will be managed here.'],
-    };
-    const [title, detail] = copy[active];
-    return <EmptyState title={title} detail={detail} />;
+  const loadProjects = useCallback(async (orgId: string) => {
+    if (!orgId) { setProjects([]); setProjectId(''); return; }
+    const response = await apiClient.get<Project[]>(`/v1/workspace/organizations/${orgId}/projects`);
+    setProjects(response.data);
+    setProjectId((current) => response.data.some((item) => item.id === current) ? current : response.data[0]?.id || '');
+  }, []);
+
+  const loadProjectResources = useCallback(async (id: string) => {
+    if (!id) { setDatasets([]); setTasks([]); return; }
+    const [datasetResponse, taskResponse] = await Promise.all([
+      apiClient.get<Dataset[]>(`/v1/workspace/projects/${id}/datasets`),
+      apiClient.get<Task[]>(`/v1/workspace/projects/${id}/tasks`),
+    ]);
+    setDatasets(datasetResponse.data);
+    setTasks(taskResponse.data);
+  }, []);
+
+  const loadSubmissions = useCallback(async (orgId: string) => {
+    if (!orgId) { setSubmissions([]); return; }
+    const response = await apiClient.get<Submission[]>(`/v1/workspace/organizations/${orgId}/submissions`);
+    setSubmissions(response.data);
+  }, []);
+
+  const loadMarketplace = useCallback(async () => {
+    const response = await apiClient.get<Task[]>('/v1/workspace/marketplace/tasks');
+    setMarketplace(response.data);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      await loadOrganizations();
+      await loadMarketplace();
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || 'Could not load workspace data. Please sign in again if your session has expired.');
+    } finally { setLoading(false); }
+  }, [loadOrganizations, loadMarketplace]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { void loadProjects(organizationId).catch((err: any) => setError(err?.response?.data?.detail || 'Could not load projects.')); }, [organizationId, loadProjects]);
+  useEffect(() => { void loadProjectResources(projectId).catch((err: any) => setError(err?.response?.data?.detail || 'Could not load project data.')); }, [projectId, loadProjectResources]);
+  useEffect(() => { if (active === 'Submissions' && organizationId) void loadSubmissions(organizationId).catch((err: any) => setError(err?.response?.data?.detail || 'Only organization owners and admins can view submissions.')); }, [active, organizationId, loadSubmissions]);
+
+  const runAction = async (action: () => Promise<void>, success: string) => {
+    setSaving(true); setError(''); setNotice('');
+    try { await action(); setNotice(success); }
+    catch (err: any) { setError(err?.response?.data?.detail || 'The request could not be completed.'); }
+    finally { setSaving(false); }
   };
 
-  return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 md:flex">
-      <aside className="w-full border-b border-slate-200 bg-white md:min-h-screen md:w-64 md:border-b-0 md:border-r">
-        <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-700 text-lg font-bold text-white">π</div>
-          <div><p className="font-bold tracking-tight">PiDataForce</p><p className="text-xs text-slate-500">Human-powered AI data</p></div>
-        </div>
-        <nav className="flex gap-1 overflow-x-auto p-3 md:block md:space-y-5">
-          {groups.map((group) => (
-            <div key={group} className="shrink-0">
-              <p className="hidden px-3 pb-2 text-[10px] font-bold tracking-[0.16em] text-slate-400 md:block">{group}</p>
-              <div className="flex gap-1 md:block md:space-y-1">
-                {navigation.filter((item) => item.group === group).map((item) => (
-                  <button key={item.label} type="button" onClick={() => setActive(item.label)}
-                    className={`flex shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition md:w-full ${active === item.label ? 'bg-violet-50 text-violet-800' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}>
-                    <span className="w-5 text-center text-base">{item.icon}</span><span>{item.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </nav>
-        <div className="hidden border-t border-slate-100 p-4 md:block">
-          <p className="text-xs text-slate-400">Sandbox / Testnet experience</p>
-          <p className="mt-1 text-xs text-slate-500">Payments are disabled during development.</p>
-        </div>
-      </aside>
+  const createOrganization = (event: FormEvent) => {
+    event.preventDefault();
+    void runAction(async () => {
+      await apiClient.post('/v1/workspace/organizations', orgForm);
+      setOrgForm({ name: '', slug: '', description: '' });
+      await loadOrganizations();
+    }, 'Organization created successfully.');
+  };
+  const createProject = (event: FormEvent) => {
+    event.preventDefault();
+    if (!organizationId) return;
+    void runAction(async () => {
+      await apiClient.post(`/v1/workspace/organizations/${organizationId}/projects`, projectForm);
+      setProjectForm({ name: '', description: '' });
+      await loadProjects(organizationId);
+    }, 'Project created successfully.');
+  };
+  const createDataset = (event: FormEvent) => {
+    event.preventDefault();
+    if (!projectId) return;
+    void runAction(async () => {
+      await apiClient.post(`/v1/workspace/projects/${projectId}/datasets`, datasetForm);
+      setDatasetForm({ name: '', description: '' });
+      await loadProjectResources(projectId);
+    }, 'Dataset metadata saved. File upload is not enabled yet.');
+  };
+  const createTask = (event: FormEvent) => {
+    event.preventDefault();
+    if (!projectId) return;
+    void runAction(async () => {
+      const payload = { ...taskForm, reward_amount: taskForm.reward_amount ? taskForm.reward_amount : null };
+      await apiClient.post(`/v1/workspace/projects/${projectId}/tasks`, payload);
+      setTaskForm({ title: '', instructions: '', task_type: 'labeling', reward_amount: '' });
+      await loadProjectResources(projectId);
+    }, 'Task draft created.');
+  };
+  const publishTask = (taskId: string) => void runAction(async () => {
+    await apiClient.post(`/v1/workspace/tasks/${taskId}/publish`, { status: 'published' });
+    await loadProjectResources(projectId); await loadMarketplace();
+  }, 'Task published to the contributor marketplace.');
+  const reviewSubmission = (submissionId: string, decision: 'approved' | 'rejected') => void runAction(async () => {
+    await apiClient.post(`/v1/workspace/submissions/${submissionId}/review`, { decision });
+    await loadSubmissions(organizationId); await loadProjectResources(projectId);
+  }, `Submission ${decision}.`);
 
-      <div className="min-w-0 flex-1">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4 sm:px-8">
-          <div><p className="text-xs font-medium text-slate-400">WORKSPACE / {active.toUpperCase()}</p><h1 className="mt-1 text-xl font-semibold tracking-tight">{active}</h1></div>
-          <div className="flex items-center gap-3">
-            <span className="hidden text-sm text-slate-500 sm:inline">Signed in with Pi</span>
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-violet-100 text-sm font-semibold text-violet-800">{(username || 'P').slice(0, 1).toUpperCase()}</div>
-            <span className="text-sm font-medium text-slate-700">{username ? `@${username}` : 'Pi user'}</span>
-          </div>
-        </header>
-        <main className="p-5 sm:p-8">
-          <div className="mb-6"><h2 className="text-2xl font-semibold tracking-tight">{active === 'Overview' ? 'Welcome to your workspace' : active}</h2><p className="mt-1 text-sm text-slate-500">{descriptions[active]}</p></div>
-          {renderContent()}
-        </main>
+  const counts = useMemo(() => ({
+    projects: projects.length,
+    open: tasks.filter((task) => task.status === 'published').length,
+    pending: submissions.filter((submission) => submission.status === 'pending').length,
+  }), [projects, tasks, submissions]);
+
+  const heading = (title: string, detail: string) => <div className="mb-5"><h3 className="text-lg font-semibold text-slate-900">{title}</h3><p className="mt-1 text-sm text-slate-500">{detail}</p></div>;
+  const orgPicker = <label className="block text-sm font-medium text-slate-700">Organization<select className={inputClass + ' mt-1'} value={organizationId} onChange={(e) => setOrganizationId(e.target.value)}><option value="">Select organization</option>{organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}</select></label>;
+  const projectPicker = <label className="block text-sm font-medium text-slate-700">Project<select className={inputClass + ' mt-1'} value={projectId} onChange={(e) => setProjectId(e.target.value)}><option value="">Select project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>;
+
+  const renderContent = () => {
+    if (active === 'Overview') return <>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[[ 'Organizations', organizations.length ], [ 'Active projects', counts.projects ], [ 'Open tasks', counts.open ], [ 'Pending reviews', counts.pending ]] .map(([label, value]) => <div key={label} className={panelClass}><p className="text-sm font-medium text-slate-500">{label}</p><p className="mt-3 text-3xl font-semibold">{value}</p><p className="mt-2 text-xs text-slate-400">Live data from your workspace</p></div>)}
       </div>
-    </div>
-  );
+      <div className="mt-6 grid gap-5 xl:grid-cols-3">
+        <div className={panelClass + ' xl:col-span-2'}><h3 className="font-semibold">Getting started</h3><ol className="mt-4 space-y-3 text-sm text-slate-600"><li>1. Create an organization and invite your team.</li><li>2. Create a project and register dataset metadata.</li><li>3. Create tasks, then publish them to the marketplace.</li><li>4. Review contributor submissions before approving work.</li></ol></div>
+        <div className={panelClass}><h3 className="font-semibold">Platform status</h3><div className="mt-4 space-y-3 text-sm"><p className="flex justify-between"><span>Workspace API</span><span className="font-medium text-emerald-700">Connected</span></p><p className="flex justify-between"><span>Pi authentication</span><span className="font-medium text-emerald-700">Connected</span></p><p className="flex justify-between"><span>Pi payouts</span><span className="font-medium text-slate-500">Disabled</span></p></div></div>
+      </div>
+    </>;
+    if (active === 'Organizations') return <div className="grid gap-5 xl:grid-cols-2">
+      <section className={panelClass}>{heading('Create organization', 'Set up a team workspace to own projects and tasks.')}<form onSubmit={createOrganization} className="space-y-3"><input required minLength={2} className={inputClass} placeholder="Organization name" value={orgForm.name} onChange={(e) => setOrgForm({ ...orgForm, name: e.target.value })}/><input required minLength={2} pattern="[a-z0-9]+(-[a-z0-9]+)*" className={inputClass} placeholder="unique-url-slug" value={orgForm.slug} onChange={(e) => setOrgForm({ ...orgForm, slug: e.target.value })}/><textarea className={inputClass} placeholder="Description (optional)" value={orgForm.description} onChange={(e) => setOrgForm({ ...orgForm, description: e.target.value })}/><button className={buttonClass} disabled={saving}>Create organization</button></form></section>
+      <section className={panelClass}>{heading('Your organizations', 'Organizations you own or have joined.')}{organizations.length ? <div className="space-y-3">{organizations.map((org) => <div key={org.id} className="rounded-xl border border-slate-100 p-4"><p className="font-semibold">{org.name}</p><p className="text-xs text-slate-500">/{org.slug} · Created {formatDate(org.created_at)}</p>{org.description && <p className="mt-2 text-sm text-slate-600">{org.description}</p>}</div>)}</div> : <p className="text-sm text-slate-500">No organizations yet. Create your first one.</p>}</section>
+    </div>;
+    if (active === 'Projects') return <div className="space-y-5"><section className={panelClass}>{heading('Create project', 'Projects are managed by organization owners and admins.')}<form onSubmit={createProject} className="grid gap-3 md:grid-cols-2">{orgPicker}<div className="space-y-3"><input required minLength={2} className={inputClass} placeholder="Project name" value={projectForm.name} onChange={(e) => setProjectForm({ ...projectForm, name: e.target.value })}/><input className={inputClass} placeholder="Description (optional)" value={projectForm.description} onChange={(e) => setProjectForm({ ...projectForm, description: e.target.value })}/><button className={buttonClass} disabled={saving || !organizationId}>Create project</button></div></form></section><section className={panelClass}>{heading('Projects', selectedOrganization?.name || 'Select an organization to view projects.')}{projects.length ? <div className="grid gap-3 md:grid-cols-2">{projects.map((p) => <div key={p.id} className="rounded-xl border border-slate-100 p-4"><p className="font-semibold">{p.name}</p><p className="mt-1 text-xs text-slate-500">{p.status} · {formatDate(p.created_at)}</p>{p.description && <p className="mt-2 text-sm text-slate-600">{p.description}</p>}</div>)}</div> : <p className="text-sm text-slate-500">No projects for this organization yet.</p>}</section></div>;
+    if (active === 'Datasets') return <div className="space-y-5"><section className={panelClass}>{heading('Register dataset', 'This saves dataset metadata only. Secure file upload and processing are not enabled yet.')}<form onSubmit={createDataset} className="grid gap-3 md:grid-cols-2">{projectPicker}<div className="space-y-3"><input required minLength={2} className={inputClass} placeholder="Dataset name" value={datasetForm.name} onChange={(e) => setDatasetForm({ ...datasetForm, name: e.target.value })}/><input className={inputClass} placeholder="Description (optional)" value={datasetForm.description} onChange={(e) => setDatasetForm({ ...datasetForm, description: e.target.value })}/><button className={buttonClass} disabled={saving || !projectId}>Save dataset metadata</button></div></form></section><section className={panelClass}>{heading('Datasets', selectedProject?.name || 'Select a project.')}{datasets.length ? datasets.map((d) => <div key={d.id} className="border-b border-slate-100 py-3 last:border-0"><p className="font-medium">{d.name}</p><p className="text-xs text-slate-500">{d.status} · {formatDate(d.created_at)}</p>{d.description && <p className="text-sm text-slate-600">{d.description}</p>}</div>) : <p className="text-sm text-slate-500">No dataset metadata registered.</p>}</section></div>;
+    if (active === 'Tasks') return <div className="space-y-5"><section className={panelClass}>{heading('Create task', 'Create a draft, review its instructions, then publish it.')}<form onSubmit={createTask} className="space-y-3">{projectPicker}<input required minLength={3} className={inputClass} placeholder="Task title" value={taskForm.title} onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}/><textarea required minLength={10} rows={4} className={inputClass} placeholder="Detailed contributor instructions" value={taskForm.instructions} onChange={(e) => setTaskForm({ ...taskForm, instructions: e.target.value })}/><div className="grid gap-3 sm:grid-cols-2"><select className={inputClass} value={taskForm.task_type} onChange={(e) => setTaskForm({ ...taskForm, task_type: e.target.value })}><option value="labeling">Labeling</option><option value="classification">Classification</option><option value="validation">Validation</option><option value="transcription">Transcription</option></select><input type="number" min="0" step="0.000001" className={inputClass} placeholder="Reward amount (optional)" value={taskForm.reward_amount} onChange={(e) => setTaskForm({ ...taskForm, reward_amount: e.target.value })}/></div><button className={buttonClass} disabled={saving || !projectId}>Create task draft</button></form></section><section className={panelClass}>{heading('Project tasks', selectedProject?.name || 'Select a project.')}{tasks.length ? <div className="space-y-3">{tasks.map((task) => <div key={task.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-100 p-4"><div className="min-w-0 flex-1"><p className="font-semibold">{task.title}</p><p className="mt-1 text-xs text-slate-500">{task.task_type} · {task.status} · {task.reward_amount ? task.reward_amount + ' Pi (not payable yet)' : 'No reward set'}</p><p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">{task.instructions}</p></div>{task.status === 'draft' && <button className={buttonClass} disabled={saving} onClick={() => publishTask(task.id)}>Publish</button>}</div>)}</div> : <p className="text-sm text-slate-500">No tasks created yet.</p>}</section></div>;
+    if (active === 'Submissions') return <section className={panelClass}>{heading('Submission review queue', 'Only organization owners and admins can access this queue.')}{orgPicker}<div className="mt-4 space-y-3">{submissions.length ? submissions.map((submission) => <div key={submission.id} className="rounded-xl border border-slate-100 p-4"><p className="text-xs text-slate-500">Contributor {submission.contributor_id} · {formatDate(submission.submitted_at)}</p><p className="my-3 whitespace-pre-wrap text-sm text-slate-800">{submission.content}</p><p className="text-xs font-semibold uppercase text-amber-700">{submission.status}</p>{submission.status === 'pending' && <div className="mt-3 flex gap-2"><button className={buttonClass} disabled={saving} onClick={() => reviewSubmission(submission.id, 'approved')}>Approve</button><button className="rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700" disabled={saving} onClick={() => reviewSubmission(submission.id, 'rejected')}>Reject</button></div>}</div>) : <p className="text-sm text-slate-500">No submissions to review, or you do not have reviewer access.</p>}</div></section>;
+    if (active === 'Marketplace') return <div className={panelClass}><Rewards rewards={[]} onRefresh={() => undefined}/><div className="mt-5">{heading('Published task opportunities', 'Listings are visible only to contributors outside the owning organization.')}{marketplace.length ? marketplace.map((task) => <div key={task.id} className="border-t border-slate-100 py-4"><p className="font-semibold">{task.title}</p><p className="mt-1 text-xs text-slate-500">{task.task_type} · {task.reward_amount || 'Unpaid'} · Published</p><p className="mt-2 text-sm text-slate-600">{task.instructions}</p><p className="mt-3 text-xs text-amber-700">Task claiming is not enabled in this interface yet.</p></div>) : <p className="text-sm text-slate-500">No published tasks are currently available.</p>}</div></div>;
+    if (active === 'Contributors') return <div className={panelClass}><h3 className="font-semibold">Contributor directory</h3><p className="mt-2 text-sm text-slate-500">Contributor profiles and quality analytics are not exposed by the current backend API.</p></div>;
+    if (active === 'Earnings') return <div className={panelClass}><h3 className="font-semibold">Rewards and earnings</h3><p className="mt-2 text-sm text-slate-500">Pi payments, reward settlement, and payouts remain disabled. No funds should be sent through this development interface.</p></div>;
+    return <div className={panelClass}><h3 className="font-semibold">Account settings</h3><p className="mt-2 text-sm text-slate-500">Signed in as {username ? '@' + username : 'Pi user'}. Profile and notification preferences are not yet configurable.</p></div>;
+  };
+
+  return <div className="min-h-screen bg-slate-50 text-slate-900 md:flex">
+    <aside className="w-full border-b border-slate-200 bg-white md:min-h-screen md:w-64 md:border-b-0 md:border-r"><div className="flex items-center gap-3 border-b border-slate-100 px-5 py-5"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-700 text-lg font-bold text-white">π</div><div><p className="font-bold tracking-tight">PiDataForce</p><p className="text-xs text-slate-500">Human-powered AI data</p></div></div><nav className="flex gap-1 overflow-x-auto p-3 md:block md:space-y-5">{['WORKSPACE', 'CONTRIBUTIONS', 'ACCOUNT'].map((group) => <div key={group} className="shrink-0"><p className="hidden px-3 pb-2 text-[10px] font-bold tracking-[0.16em] text-slate-400 md:block">{group}</p><div className="flex gap-1 md:block md:space-y-1">{navigation.filter((item) => item.group === group).map((item) => <button key={item.label} type="button" onClick={() => { setActive(item.label); setError(''); setNotice(''); }} className={`flex shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition md:w-full ${active === item.label ? 'bg-violet-50 text-violet-800' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}><span className="w-5 text-center text-base">{item.icon}</span><span>{item.label}</span></button>)}</div></div>)}</nav><div className="hidden border-t border-slate-100 p-4 md:block"><p className="text-xs text-slate-400">Sandbox / Testnet experience</p><p className="mt-1 text-xs text-slate-500">Payments are disabled during development.</p></div></aside>
+    <div className="min-w-0 flex-1"><header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4 sm:px-8"><div><p className="text-xs font-medium text-slate-400">WORKSPACE / {active.toUpperCase()}</p><h1 className="mt-1 text-xl font-semibold tracking-tight">{active}</h1></div><div className="flex items-center gap-3"><span className="hidden text-sm text-slate-500 sm:inline">Signed in with Pi</span><div className="flex h-9 w-9 items-center justify-center rounded-full bg-violet-100 text-sm font-semibold text-violet-800">{(username || 'P').slice(0, 1).toUpperCase()}</div><span className="text-sm font-medium text-slate-700">{username ? '@' + username : 'Pi user'}</span></div></header><main className="p-5 sm:p-8"><div className="mb-6 flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-2xl font-semibold tracking-tight">{active === 'Overview' ? 'Welcome to your workspace' : active}</h2><p className="mt-1 text-sm text-slate-500">{descriptions[active]}</p></div><button type="button" onClick={() => void refresh()} disabled={loading} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 disabled:opacity-50">{loading ? 'Refreshing…' : 'Refresh data'}</button></div>{error && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}{notice && <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</div>}{loading && !organizations.length ? <div className={panelClass}>Loading your workspace…</div> : renderContent()}</main></div>
+  </div>;
 };
 
 export default Dashboard;
