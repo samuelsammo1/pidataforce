@@ -211,3 +211,70 @@ def test_publish_claim_submit_and_review_flow(client):
     )
     assert reviewed.status_code == 200
     assert reviewed.json()["status"] == "approved"
+
+
+def test_organization_member_cannot_claim_or_view_own_org_tasks(client):
+    from app.models.workspace import OrganizationMember
+
+    project = create_project(client)
+    organization_id = project["organization_id"]
+    task_response = client.post(
+        f"/v1/workspace/projects/{project['id']}/tasks",
+        json={
+            "title": "Internal labeling",
+            "instructions": "Label the sample.",
+            "task_type": "labeling",
+        },
+    )
+    task = task_response.json()
+    assert client.post(f"/v1/workspace/tasks/{task['id']}/publish", json={}).status_code == 200
+
+    member = User(id="test-member-3", pi_uid="pi-member-3", username="orgmember")
+    app.state.switch_test_user(member)
+    db = TestingSession()
+    db.add(OrganizationMember(organization_id=organization_id, user_id=member.id, role="member"))
+    db.commit()
+    db.close()
+
+    marketplace = client.get("/v1/workspace/marketplace/tasks")
+    assert marketplace.status_code == 200
+    assert all(item["id"] != task["id"] for item in marketplace.json())
+    claim = client.post(f"/v1/workspace/tasks/{task['id']}/claim")
+    assert claim.status_code == 403
+
+
+def test_rejected_claim_allows_a_new_contributor_to_claim(client):
+    project = create_project(client)
+    task_response = client.post(
+        f"/v1/workspace/projects/{project['id']}/tasks",
+        json={
+            "title": "Reviewable task",
+            "instructions": "Classify the item.",
+            "task_type": "classification",
+        },
+    )
+    task = task_response.json()
+    assert client.post(f"/v1/workspace/tasks/{task['id']}/publish", json={}).status_code == 200
+
+    contributor_one = User(id="test-contributor-4", pi_uid="pi-contributor-4", username="contributor4")
+    app.state.switch_test_user(contributor_one)
+    first_claim = client.post(f"/v1/workspace/tasks/{task['id']}/claim")
+    assert first_claim.status_code == 201
+    submission = client.post(
+        f"/v1/workspace/claims/{first_claim.json()['id']}/submissions",
+        json={"content": "First attempt"},
+    )
+    assert submission.status_code == 201
+
+    app.state.switch_test_user(app.state.owner_test_user)
+    rejected = client.post(
+        f"/v1/workspace/submissions/{submission.json()['id']}/review",
+        json={"decision": "rejected", "review_note": "Please correct the labels"},
+    )
+    assert rejected.status_code == 200
+
+    contributor_two = User(id="test-contributor-5", pi_uid="pi-contributor-5", username="contributor5")
+    app.state.switch_test_user(contributor_two)
+    second_claim = client.post(f"/v1/workspace/tasks/{task['id']}/claim")
+    assert second_claim.status_code == 201
+    assert second_claim.json()["id"] != first_claim.json()["id"]
