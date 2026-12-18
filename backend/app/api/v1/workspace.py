@@ -1,5 +1,7 @@
 """Authenticated organization, project, dataset and task endpoints."""
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -7,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.models.user import User
-from app.models.workspace import Dataset, Organization, OrganizationMember, Project, Task
+from app.models.workspace import Dataset, Organization, OrganizationMember, Project, Task, TaskClaim, TaskSubmission
 from app.schemas.workspace import (
     DatasetCreate,
     DatasetRead,
@@ -17,6 +19,11 @@ from app.schemas.workspace import (
     ProjectRead,
     TaskCreate,
     TaskRead,
+    TaskPublish,
+    TaskClaimRead,
+    SubmissionCreate,
+    SubmissionReview,
+    SubmissionRead,
 )
 
 router = APIRouter(prefix="/workspace", tags=["Workspace"])
@@ -201,3 +208,158 @@ def create_task(
     db.commit()
     db.refresh(task)
     return task
+
+
+
+def _task_organization(db: Session, task: Task) -> Organization:
+    project = db.get(Project, task.project_id)
+    return db.get(Organization, project.organization_id)
+
+
+def _can_manage_organization(db: Session, organization_id: str, user: User) -> bool:
+    organization = db.get(Organization, organization_id)
+    if organization.owner_id == user.id:
+        return True
+    membership = db.query(OrganizationMember).filter_by(
+        organization_id=organization_id, user_id=user.id
+    ).first()
+    return membership is not None and membership.role in ("owner", "admin")
+
+
+@router.post("/tasks/{task_id}/publish", response_model=TaskRead)
+def publish_task(
+    task_id: str,
+    payload: TaskPublish,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    task = db.get(Task, task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if not _can_manage_project(db, _project_access(db, task.project_id, current_user), current_user):
+        raise HTTPException(status_code=403, detail="Only organization owners and admins can publish tasks")
+    if task.status != "draft":
+        raise HTTPException(status_code=409, detail="Only draft tasks can be published")
+    task.status = payload.status
+    db.commit()
+    db.refresh(task)
+    return task
+
+
+@router.get("/marketplace/tasks", response_model=list[TaskRead])
+def list_marketplace_tasks(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Show published tasks not owned by the current user."""
+    return (
+        db.query(Task)
+        .join(Project, Project.id == Task.project_id)
+        .join(Organization, Organization.id == Project.organization_id)
+        .filter(Task.status == "published", Organization.owner_id != current_user.id)
+        .order_by(Task.created_at.desc())
+        .all()
+    )
+
+
+@router.post("/tasks/{task_id}/claim", response_model=TaskClaimRead, status_code=status.HTTP_201_CREATED)
+def claim_task(
+    task_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    task = db.get(Task, task_id)
+    if task is None or task.status != "published":
+        raise HTTPException(status_code=404, detail="Published task not found")
+    organization = _task_organization(db, task)
+    if organization.owner_id == current_user.id:
+        raise HTTPException(status_code=403, detail="Task owners cannot claim their own tasks")
+    claim = TaskClaim(task_id=task.id, contributor_id=current_user.id, status="claimed")
+    task.status = "claimed"
+    try:
+        db.add(claim)
+        db.commit()
+        db.refresh(claim)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This task has already been claimed")
+    return claim
+
+
+@router.post("/claims/{claim_id}/submissions", response_model=SubmissionRead, status_code=status.HTTP_201_CREATED)
+def submit_claim_work(
+    claim_id: str,
+    payload: SubmissionCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    claim = db.get(TaskClaim, claim_id)
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Task claim not found")
+    if claim.contributor_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only submit work for your own claim")
+    if claim.status != "claimed":
+        raise HTTPException(status_code=409, detail="This claim is not accepting submissions")
+    submission = TaskSubmission(
+        claim_id=claim.id,
+        contributor_id=current_user.id,
+        content=payload.content.strip(),
+        status="pending",
+    )
+    claim.status = "submitted"
+    db.add(submission)
+    try:
+        db.commit()
+        db.refresh(submission)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="A submission already exists for this claim")
+    return submission
+
+
+@router.get("/organizations/{organization_id}/submissions", response_model=list[SubmissionRead])
+def list_organization_submissions(
+    organization_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _organization_access(db, organization_id, current_user)
+    if not _can_manage_organization(db, organization_id, current_user):
+        raise HTTPException(status_code=403, detail="Only organization owners and admins can review submissions")
+    return (
+        db.query(TaskSubmission)
+        .join(TaskClaim, TaskClaim.id == TaskSubmission.claim_id)
+        .join(Task, Task.id == TaskClaim.task_id)
+        .join(Project, Project.id == Task.project_id)
+        .filter(Project.organization_id == organization_id)
+        .order_by(TaskSubmission.submitted_at.desc())
+        .all()
+    )
+
+
+@router.post("/submissions/{submission_id}/review", response_model=SubmissionRead)
+def review_submission(
+    submission_id: str,
+    payload: SubmissionReview,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    submission = db.get(TaskSubmission, submission_id)
+    if submission is None:
+        raise HTTPException(status_code=404, detail="Submission not found")
+    claim = db.get(TaskClaim, submission.claim_id)
+    task = db.get(Task, claim.task_id)
+    organization = _task_organization(db, task)
+    if not _can_manage_organization(db, organization.id, current_user):
+        raise HTTPException(status_code=403, detail="Only organization owners and admins can review submissions")
+    if submission.status != "pending":
+        raise HTTPException(status_code=409, detail="This submission has already been reviewed")
+    submission.status = payload.decision
+    submission.reviewer_id = current_user.id
+    submission.review_note = payload.review_note
+    submission.reviewed_at = datetime.now(timezone.utc)
+    claim.status = payload.decision
+    task.status = "completed" if payload.decision == "approved" else "published"
+    db.commit()
+    db.refresh(submission)
+    return submission
