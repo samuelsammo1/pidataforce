@@ -2,9 +2,9 @@ name: PiDataForce CI
 
 on:
   pull_request:
-    branches: [main, feature/pi-browser-auth]
+    branches: [main, feature/pi-browser-auth, feature/platform-dashboard-foundation]
   push:
-    branches: [main, feature/platform-dashboard-foundation]
+    branches: [main, feature/platform-dashboard-foundation, feature/pioneer-organization-rbac]
   workflow_dispatch:
 
 permissions:

@@ -105,3 +105,29 @@ class SubmissionRead(BaseModel):
     review_note: str | None
     submitted_at: datetime
     reviewed_at: datetime | None
+
+
+class OrganizationContextRead(BaseModel):
+    id: str
+    name: str
+    slug: str
+    role: str
+
+
+class WorkspaceContextRead(BaseModel):
+    user_id: str
+    username: str | None
+    is_pioneer: bool = True
+    organizations: list[OrganizationContextRead]
+
+
+class OrganizationMemberUpsert(BaseModel):
+    username: str = Field(min_length=1, max_length=128)
+    role: str = Field(pattern=r"^(admin|reviewer|member)$")
+
+
+class OrganizationMemberRead(BaseModel):
+    user_id: str
+    username: str | None
+    role: str
+    created_at: datetime
