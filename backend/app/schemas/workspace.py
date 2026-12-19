@@ -119,3 +119,15 @@ class WorkspaceContextRead(BaseModel):
     username: str | None
     is_pioneer: bool = True
     organizations: list[OrganizationContextRead]
+
+
+class OrganizationMemberUpsert(BaseModel):
+    username: str = Field(min_length=1, max_length=128)
+    role: str = Field(pattern=r"^(admin|reviewer|member)$")
+
+
+class OrganizationMemberRead(BaseModel):
+    user_id: str
+    username: str | None
+    role: str
+    created_at: datetime
