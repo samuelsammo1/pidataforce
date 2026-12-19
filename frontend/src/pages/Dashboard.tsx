@@ -107,7 +107,7 @@ export const Dashboard: React.FC<{ username: string | null }> = ({ username }) =
       const context = await loadContext();
       await loadOrganizations();
       await loadMarketplace();
-      if (context.organizations.length) setWorkspaceMode('organization');
+      // Pioneer remains the default workspace; organization access is an explicit switch.
     } catch (err: any) {
       setError(err?.response?.data?.detail || 'Could not load workspace data. Please sign in again if your session has expired.');
     } finally { setLoading(false); }
