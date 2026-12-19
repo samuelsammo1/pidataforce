@@ -49,3 +49,102 @@
 .payment-status.error {
   @apply bg-red-50 text-red-700;
 }
+
+/* PiDataForce dark plum dashboard theme */
+.pidataforce-dashboard {
+  --pd-bg: #100b18;
+  --pd-panel: #1b1326;
+  --pd-panel-soft: #241a32;
+  --pd-border: rgba(207, 180, 235, .13);
+  --pd-text: #f5effb;
+  --pd-muted: #ad9fbd;
+  --pd-purple: #a879ed;
+  background: radial-gradient(ellipse at 78% -12%, rgba(115, 65, 166, .24), transparent 38%), var(--pd-bg) !important;
+  color: var(--pd-text) !important;
+}
+.pidataforce-dashboard aside {
+  background: rgba(23, 15, 33, .96) !important;
+  border-color: var(--pd-border) !important;
+}
+.pidataforce-dashboard header {
+  background: rgba(25, 17, 36, .88) !important;
+  border-color: var(--pd-border) !important;
+  backdrop-filter: blur(14px);
+}
+.pidataforce-dashboard .bg-white,
+.pidataforce-dashboard .rounded-2xl.border {
+  background: var(--pd-panel) !important;
+  border-color: var(--pd-border) !important;
+  color: var(--pd-text) !important;
+}
+.pidataforce-dashboard .border-slate-100,
+.pidataforce-dashboard .border-slate-200,
+.pidataforce-dashboard .border-gray-200 {
+  border-color: var(--pd-border) !important;
+}
+.pidataforce-dashboard .text-slate-900,
+.pidataforce-dashboard .text-slate-800,
+.pidataforce-dashboard .text-slate-700 {
+  color: #f3ebfa !important;
+}
+.pidataforce-dashboard .text-slate-600,
+.pidataforce-dashboard .text-slate-500,
+.pidataforce-dashboard .text-slate-400 {
+  color: var(--pd-muted) !important;
+}
+.pidataforce-dashboard .bg-slate-50,
+.pidataforce-dashboard .hover\\:bg-slate-50:hover,
+.pidataforce-dashboard .hover\\:bg-slate-100:hover {
+  background: var(--pd-panel-soft) !important;
+}
+.pidataforce-dashboard .bg-violet-50,
+.pidataforce-dashboard .bg-violet-100 {
+  background: rgba(153, 102, 218, .18) !important;
+  color: #d9bdff !important;
+}
+.pidataforce-dashboard .text-violet-800,
+.pidataforce-dashboard .text-violet-900 {
+  color: #d9bdff !important;
+}
+.pidataforce-dashboard input,
+.pidataforce-dashboard textarea,
+.pidataforce-dashboard select {
+  color: var(--pd-text) !important;
+  background: #171020 !important;
+  border-color: var(--pd-border) !important;
+}
+.pidataforce-dashboard input::placeholder,
+.pidataforce-dashboard textarea::placeholder {
+  color: #887b98 !important;
+}
+.pidataforce-dashboard option {
+  background: #171020;
+  color: var(--pd-text);
+}
+.pidataforce-dashboard button {
+  transition: background-color .18s ease, border-color .18s ease, transform .18s ease;
+}
+.pidataforce-dashboard button.bg-violet-700,
+.pidataforce-dashboard button.bg-violet-700:hover {
+  background: linear-gradient(135deg, #8750ce, #6537a8) !important;
+  color: #fff !important;
+}
+.pidataforce-dashboard button.border-slate-200 {
+  background: var(--pd-panel-soft) !important;
+  border-color: var(--pd-border) !important;
+  color: var(--pd-text) !important;
+}
+.pidataforce-dashboard .divide-y > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--pd-border) !important;
+}
+.pidataforce-dashboard .bg-emerald-50 { background: rgba(16, 185, 129, .12) !important; }
+.pidataforce-dashboard .text-emerald-700 { color: #6ee7b7 !important; }
+.pidataforce-dashboard .bg-rose-50 { background: rgba(244, 63, 94, .12) !important; }
+.pidataforce-dashboard .text-rose-700 { color: #fda4af !important; }
+.pidataforce-dashboard .bg-amber-50 { background: rgba(245, 158, 11, .12) !important; }
+.pidataforce-dashboard .text-amber-700 { color: #fcd34d !important; }
+@media (max-width: 767px) {
+  .pidataforce-dashboard aside { min-height: auto !important; }
+  .pidataforce-dashboard nav { scrollbar-width: thin; }
+  .pidataforce-dashboard main { padding: 1rem !important; }
+}
