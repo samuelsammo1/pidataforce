@@ -105,3 +105,17 @@ class SubmissionRead(BaseModel):
     review_note: str | None
     submitted_at: datetime
     reviewed_at: datetime | None
+
+
+class OrganizationContextRead(BaseModel):
+    id: str
+    name: str
+    slug: str
+    role: str
+
+
+class WorkspaceContextRead(BaseModel):
+    user_id: str
+    username: str | None
+    is_pioneer: bool = True
+    organizations: list[OrganizationContextRead]
