@@ -432,3 +432,17 @@ def get_workspace_context(
         "is_pioneer": True,
         "organizations": organizations,
     }
+
+
+@router.get("/me/submissions", response_model=list[SubmissionRead])
+def list_my_submissions(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return only submissions created by the authenticated Pioneer."""
+    return (
+        db.query(TaskSubmission)
+        .filter(TaskSubmission.contributor_id == current_user.id)
+        .order_by(TaskSubmission.submitted_at.desc())
+        .all()
+    )
