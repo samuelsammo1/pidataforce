@@ -104,7 +104,7 @@ export const Dashboard: React.FC<{ username: string | null }> = ({ username }) =
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      const context = await loadContext();
+      await loadContext();
       await loadOrganizations();
       await loadMarketplace();
       // Pioneer remains the default workspace; organization access is an explicit switch.
