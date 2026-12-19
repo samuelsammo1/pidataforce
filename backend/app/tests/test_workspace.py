@@ -280,3 +280,81 @@ def test_rejected_claim_allows_a_new_contributor_to_claim(client):
     second_claim = client.post(f"/v1/workspace/tasks/{task['id']}/claim")
     assert second_claim.status_code == 201
     assert second_claim.json()["id"] != first_claim.json()["id"]
+
+
+def test_reviewer_role_can_view_and_review_submissions_but_not_manage_projects(client):
+    from app.models.workspace import OrganizationMember
+
+    project = create_project(client)
+    organization_id = project["organization_id"]
+    task_response = client.post(
+        f"/v1/workspace/projects/{project['id']}/tasks",
+        json={
+            "title": "Reviewer permission task",
+            "instructions": "Classify the submitted sample accurately.",
+            "task_type": "classification",
+        },
+    )
+    task = task_response.json()
+    assert client.post(f"/v1/workspace/tasks/{task['id']}/publish", json={}).status_code == 200
+
+    contributor = User(id="review-test-contributor", pi_uid="pi-review-contributor", username="pioneer")
+    app.state.switch_test_user(contributor)
+    claim = client.post(f"/v1/workspace/tasks/{task['id']}/claim")
+    assert claim.status_code == 201
+    submitted = client.post(
+        f"/v1/workspace/claims/{claim.json()['id']}/submissions",
+        json={"content": "Correct classification"},
+    )
+    assert submitted.status_code == 201
+
+    reviewer = User(id="review-test-user", pi_uid="pi-review-user", username="reviewer")
+    app.state.switch_test_user(reviewer)
+    db = app.state.testing_db
+    db.add(OrganizationMember(organization_id=organization_id, user_id=reviewer.id, role="reviewer"))
+    db.commit()
+
+    queue = client.get(f"/v1/workspace/organizations/{organization_id}/submissions")
+    assert queue.status_code == 200
+    assert any(item["id"] == submitted.json()["id"] for item in queue.json())
+
+    denied_project_create = client.post(
+        f"/v1/workspace/organizations/{organization_id}/projects",
+        json={"name": "Should be denied"},
+    )
+    assert denied_project_create.status_code == 403
+
+    reviewed = client.post(
+        f"/v1/workspace/submissions/{submitted.json()['id']}/review",
+        json={"decision": "approved", "review_note": "Reviewed"},
+    )
+    assert reviewed.status_code == 200
+    assert reviewed.json()["status"] == "approved"
+
+
+def test_pioneer_can_view_only_own_submissions(client):
+    project = create_project(client)
+    task_response = client.post(
+        f"/v1/workspace/projects/{project['id']}/tasks",
+        json={
+            "title": "Pioneer history task",
+            "instructions": "Provide a short classification result.",
+            "task_type": "classification",
+        },
+    )
+    task = task_response.json()
+    assert client.post(f"/v1/workspace/tasks/{task['id']}/publish", json={}).status_code == 200
+
+    contributor = User(id="history-contributor", pi_uid="pi-history-contributor", username="historypioneer")
+    app.state.switch_test_user(contributor)
+    claim = client.post(f"/v1/workspace/tasks/{task['id']}/claim")
+    assert claim.status_code == 201
+    submitted = client.post(
+        f"/v1/workspace/claims/{claim.json()['id']}/submissions",
+        json={"content": "My own work"},
+    )
+    assert submitted.status_code == 201
+
+    mine = client.get("/v1/workspace/me/submissions")
+    assert mine.status_code == 200
+    assert [item["id"] for item in mine.json()] == [submitted.json()["id"]]
