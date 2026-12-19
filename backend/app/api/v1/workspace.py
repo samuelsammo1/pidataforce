@@ -25,6 +25,8 @@ from app.schemas.workspace import (
     SubmissionCreate,
     SubmissionReview,
     SubmissionRead,
+    OrganizationMemberUpsert,
+    OrganizationMemberRead,
 )
 
 router = APIRouter(prefix="/workspace", tags=["Workspace"])
@@ -104,6 +106,58 @@ def create_organization(
         db.rollback()
         raise HTTPException(status_code=409, detail="That organization slug is already in use")
     return organization
+
+
+@router.get("/organizations/{organization_id}/members", response_model=list[OrganizationMemberRead])
+def list_organization_members(
+    organization_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _organization_access(db, organization_id, current_user)
+    rows = (
+        db.query(OrganizationMember, User)
+        .join(User, User.id == OrganizationMember.user_id)
+        .filter(OrganizationMember.organization_id == organization_id)
+        .order_by(OrganizationMember.created_at.asc())
+        .all()
+    )
+    return [
+        {"user_id": member.user_id, "username": user.username, "role": member.role, "created_at": member.created_at}
+        for member, user in rows
+    ]
+
+
+@router.post("/organizations/{organization_id}/members", response_model=OrganizationMemberRead, status_code=status.HTTP_201_CREATED)
+def add_organization_member(
+    organization_id: str,
+    payload: OrganizationMemberUpsert,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    organization = _organization_access(db, organization_id, current_user)
+    if not _can_manage_organization(db, organization_id, current_user):
+        raise HTTPException(status_code=403, detail="Only organization owners and admins can manage members")
+    target = db.query(User).filter(User.username == payload.username).first()
+    if target is None:
+        raise HTTPException(status_code=404, detail="No PiDataForce user found with that username")
+    if target.id == organization.owner_id:
+        raise HTTPException(status_code=409, detail="The organization owner role cannot be changed")
+    member = db.query(OrganizationMember).filter_by(
+        organization_id=organization_id, user_id=target.id
+    ).first()
+    if member is None:
+        member = OrganizationMember(
+            organization_id=organization_id,
+            user_id=target.id,
+            role=payload.role,
+        )
+        db.add(member)
+    else:
+        member.role = payload.role
+    db.commit()
+    db.refresh(member)
+    return {"user_id": target.id, "username": target.username, "role": member.role, "created_at": member.created_at}
 
 
 @router.get("/organizations/{organization_id}/projects", response_model=list[ProjectRead])
@@ -411,7 +465,6 @@ def get_workspace_context(
         .filter(OrganizationMember.user_id == current_user.id)
         .all()
     )
-    membership_by_org = {org.id: member.role for member, org in memberships}
     owned = (
         db.query(Organization)
         .filter(Organization.owner_id == current_user.id)
