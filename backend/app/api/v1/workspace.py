@@ -219,12 +219,27 @@ def _task_organization(db: Session, task: Task) -> Organization:
 
 def _can_manage_organization(db: Session, organization_id: str, user: User) -> bool:
     organization = db.get(Organization, organization_id)
+    if organization is None:
+        return False
     if organization.owner_id == user.id:
         return True
     membership = db.query(OrganizationMember).filter_by(
         organization_id=organization_id, user_id=user.id
     ).first()
     return membership is not None and membership.role in ("owner", "admin")
+
+
+def _can_review_organization(db: Session, organization_id: str, user: User) -> bool:
+    """Review permission is separate from organization management permission."""
+    organization = db.get(Organization, organization_id)
+    if organization is None:
+        return False
+    if organization.owner_id == user.id:
+        return True
+    membership = db.query(OrganizationMember).filter_by(
+        organization_id=organization_id, user_id=user.id
+    ).first()
+    return membership is not None and membership.role in ("owner", "admin", "reviewer")
 
 
 @router.post("/tasks/{task_id}/publish", response_model=TaskRead)
@@ -341,8 +356,8 @@ def list_organization_submissions(
     current_user: User = Depends(get_current_user),
 ):
     _organization_access(db, organization_id, current_user)
-    if not _can_manage_organization(db, organization_id, current_user):
-        raise HTTPException(status_code=403, detail="Only organization owners and admins can review submissions")
+    if not _can_review_organization(db, organization_id, current_user):
+        raise HTTPException(status_code=403, detail="Only organization owners, admins, and reviewers can review submissions")
     return (
         db.query(TaskSubmission)
         .join(TaskClaim, TaskClaim.id == TaskSubmission.claim_id)
@@ -367,8 +382,8 @@ def review_submission(
     claim = db.get(TaskClaim, submission.claim_id)
     task = db.get(Task, claim.task_id)
     organization = _task_organization(db, task)
-    if not _can_manage_organization(db, organization.id, current_user):
-        raise HTTPException(status_code=403, detail="Only organization owners and admins can review submissions")
+    if not _can_review_organization(db, organization.id, current_user):
+        raise HTTPException(status_code=403, detail="Only organization owners, admins, and reviewers can review submissions")
     if submission.status != "pending":
         raise HTTPException(status_code=409, detail="This submission has already been reviewed")
     submission.status = payload.decision
@@ -382,3 +397,38 @@ def review_submission(
     db.commit()
     db.refresh(submission)
     return submission
+
+
+@router.get("/me/context")
+def get_workspace_context(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return the authenticated user's Pioneer identity and organization roles."""
+    memberships = (
+        db.query(OrganizationMember, Organization)
+        .join(Organization, Organization.id == OrganizationMember.organization_id)
+        .filter(OrganizationMember.user_id == current_user.id)
+        .all()
+    )
+    membership_by_org = {org.id: member.role for member, org in memberships}
+    owned = (
+        db.query(Organization)
+        .filter(Organization.owner_id == current_user.id)
+        .all()
+    )
+    organizations = []
+    seen = set()
+    for org in owned:
+        organizations.append({"id": org.id, "name": org.name, "slug": org.slug, "role": "owner"})
+        seen.add(org.id)
+    for member, org in memberships:
+        if org.id not in seen:
+            organizations.append({"id": org.id, "name": org.name, "slug": org.slug, "role": member.role})
+            seen.add(org.id)
+    return {
+        "user_id": current_user.id,
+        "username": current_user.username,
+        "is_pioneer": True,
+        "organizations": organizations,
+    }
