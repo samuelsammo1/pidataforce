@@ -3,6 +3,7 @@ import { Dashboard } from './pages/Dashboard';
 import { PiService } from './services/pi';
 import { logout, verifyPiLogin } from './api/client';
 import { PrivacyPolicy } from './pages/PrivacyPolicy';
+import { TermsAndConditions } from './pages/TermsAndConditions';
 
 const features = [
   { number: '01', title: 'Human-reviewed data', description: 'Create structured labeling, classification, validation, and transcription tasks for real people to complete.' },
@@ -52,9 +53,8 @@ export const App: React.FC = () => {
     setAuthError(null);
   };
 
-  if (window.location.pathname === '/privacy') {
-    return <PrivacyPolicy />;
-  }
+  if (window.location.pathname === '/privacy') return <PrivacyPolicy />;
+  if (window.location.pathname === '/terms') return <TermsAndConditions />;
 
   if (authenticated) {
     return (
@@ -161,7 +161,11 @@ export const App: React.FC = () => {
       <footer className="border-t border-white/[.08]">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-5 py-7 text-xs text-violet-200/45 sm:px-8 md:flex-row md:items-center md:justify-between">
           <p>© {new Date().getFullYear()} PiDataForce. Human intelligence for better AI data.</p>
-          <div className="flex flex-wrap items-center gap-4"><a className="transition hover:text-white" href="/privacy">Privacy policy</a><p>Pi Network integration · Mainnet experience · Payments and payouts disabled</p></div>
+          <div className="flex flex-wrap items-center gap-4">
+            <a className="transition hover:text-white" href="/privacy">Privacy policy</a>
+            <a className="transition hover:text-white" href="/terms">Terms and Conditions</a>
+            <p>Pi Network integration · Mainnet experience · Payments and payouts disabled</p>
+          </div>
         </div>
       </footer>
     </div>
