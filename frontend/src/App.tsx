@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Dashboard } from './pages/Dashboard';
 import { PiService } from './services/pi';
 import { logout, verifyPiLogin } from './api/client';
+import { PrivacyPolicy } from './pages/PrivacyPolicy';
 
 const features = [
   { number: '01', title: 'Human-reviewed data', description: 'Create structured labeling, classification, validation, and transcription tasks for real people to complete.' },
@@ -50,6 +51,10 @@ export const App: React.FC = () => {
     setUsername(null);
     setAuthError(null);
   };
+
+  if (window.location.pathname === '/privacy') {
+    return <PrivacyPolicy />;
+  }
 
   if (authenticated) {
     return (
@@ -156,7 +161,7 @@ export const App: React.FC = () => {
       <footer className="border-t border-white/[.08]">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-5 py-7 text-xs text-violet-200/45 sm:px-8 md:flex-row md:items-center md:justify-between">
           <p>© {new Date().getFullYear()} PiDataForce. Human intelligence for better AI data.</p>
-          <p>Pi Network integration · Testnet experience · Payments and payouts disabled</p>
+          <div className="flex flex-wrap items-center gap-4"><a className="transition hover:text-white" href="/privacy">Privacy policy</a><p>Pi Network integration · Testnet experience · Payments and payouts disabled</p></div>
         </div>
       </footer>
     </div>
