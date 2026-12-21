@@ -20,7 +20,7 @@ export class PiService {
     if (this.isInitialized) return;
 
     try {
-      await window.Pi.init({ version: this.version, sandbox: true });
+      await window.Pi.init({ version: this.version, sandbox: false });
       this.isInitialized = true;
     } catch (error) {
       console.error('Failed to initialize Pi SDK:', error);
