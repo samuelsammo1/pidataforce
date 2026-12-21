@@ -74,7 +74,7 @@ export const App: React.FC = () => {
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[620px] bg-[radial-gradient(ellipse_at_50%_0%,rgba(126,75,180,0.28),transparent_65%)]" />
       <header className="relative mx-auto flex max-w-7xl items-center justify-between px-5 py-5 sm:px-8">
         <a href="#top" className="flex items-center gap-3" aria-label="PiDataForce home">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-violet-600 text-2xl font-bold shadow-lg shadow-violet-950/40">π</span>
+          <img src="/pidataforce-logo.svg" alt="PiDataForce — Human Intelligence for AI" className="h-12 w-auto max-w-[min(62vw,280px)] object-contain" />
           <span><span className="block text-lg font-bold tracking-tight">PiDataForce</span><span className="block text-[11px] tracking-wide text-violet-200/60">HUMAN INTELLIGENCE FOR AI</span></span>
         </a>
         <nav className="hidden items-center gap-8 text-sm text-violet-100/70 md:flex">
