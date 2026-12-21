@@ -36,7 +36,6 @@ export const PrivacyPolicy: React.FC = () => (
         <section>
           <h2 className="text-lg font-semibold text-white">5. Sharing and disclosure</h2>
           <p className="mt-2">Information may be available to members of the organization or workspace to which it relates, according to the roles and access controls in the application. Task information and contributor submissions may be visible to the relevant task owner and authorized reviewers so that work can be managed and reviewed. Information may also be processed by the infrastructure providers described above, or disclosed where required by applicable law or to protect the security and integrity of the service.</p>
-          <p className="mt-2">PiDataForce does not provide user information to advertisers for advertising purposes. We do not sell personal information.</p>
         </section>
         <section>
           <h2 className="text-lg font-semibold text-white">6. Storage, security, and retention</h2>
@@ -53,7 +52,7 @@ export const PrivacyPolicy: React.FC = () => (
         </section>
         <section>
           <h2 className="text-lg font-semibold text-white">9. Children</h2>
-          <p className="mt-2">PiDataForce is not designed for children under 13, and we do not knowingly seek to collect personal information from children under 13. If you believe a child has provided personal information, contact us.</p>
+          <p className="mt-2">PiDataForce is intended for people who are permitted to use the Pi Network services and the application under the rules that apply in their location. It is not designed for children. If you believe a child has provided personal information, contact us.</p>
         </section>
         <section>
           <h2 className="text-lg font-semibold text-white">10. Changes to this policy</h2>
