@@ -17,6 +17,9 @@ class OrganizationRead(BaseModel):
     name: str
     slug: str
     description: str | None
+    approval_status: str
+    review_note: str | None
+    reviewed_at: datetime | None
     owner_id: str
     created_at: datetime
 
@@ -112,6 +115,8 @@ class OrganizationContextRead(BaseModel):
     name: str
     slug: str
     role: str
+    approval_status: str
+    review_note: str | None = None
 
 
 class WorkspaceContextRead(BaseModel):
@@ -119,6 +124,8 @@ class WorkspaceContextRead(BaseModel):
     username: str | None
     is_pioneer: bool = True
     organizations: list[OrganizationContextRead]
+    is_platform_admin: bool = False
+    organization_applications: list[OrganizationContextRead] = []
 
 
 class OrganizationMemberUpsert(BaseModel):
