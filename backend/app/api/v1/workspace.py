@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
+from app.core.config import settings
 from app.db.session import get_db
 from app.models.user import User
 from app.models.workspace import Dataset, Organization, OrganizationMember, Project, Task, TaskClaim, TaskSubmission
@@ -41,6 +42,8 @@ def _organization_access(db: Session, organization_id: str, user: User) -> Organ
     ).first()
     if organization.owner_id != user.id and membership is None:
         raise HTTPException(status_code=403, detail="You do not have access to this organization")
+    if organization.approval_status != "approved":
+        raise HTTPException(status_code=403, detail=f"Organization application is {organization.approval_status}. Platform admin approval is required.")
     return organization
 
 
@@ -90,16 +93,12 @@ def create_organization(
         name=payload.name.strip(),
         slug=payload.slug,
         description=payload.description,
+        approval_status="pending",
         owner_id=current_user.id,
     )
     try:
         db.add(organization)
         db.flush()
-        db.add(OrganizationMember(
-            organization_id=organization.id,
-            user_id=current_user.id,
-            role="owner",
-        ))
         db.commit()
         db.refresh(organization)
     except IntegrityError:
@@ -335,6 +334,7 @@ def list_marketplace_tasks(
         )
         .filter(
             Task.status == "published",
+            Organization.approval_status == "approved",
             Organization.owner_id != current_user.id,
             OrganizationMember.id.is_(None),
         )
@@ -355,6 +355,8 @@ def claim_task(
     if task is None or task.status != "published":
         raise HTTPException(status_code=404, detail="Published task not found")
     organization = _task_organization(db, task)
+    if organization.approval_status != "approved":
+        raise HTTPException(status_code=403, detail="This organization is not approved to publish tasks")
     membership = db.query(OrganizationMember).filter_by(
         organization_id=organization.id, user_id=current_user.id
     ).first()
@@ -471,23 +473,85 @@ def get_workspace_context(
         .all()
     )
     organizations = []
+    applications = []
     seen = set()
     for org in owned:
-        organizations.append({"id": org.id, "name": org.name, "slug": org.slug, "role": "owner"})
+        item = {"id": org.id, "name": org.name, "slug": org.slug, "role": "owner", "approval_status": org.approval_status, "review_note": org.review_note}
+        applications.append(item)
+        if org.approval_status == "approved":
+            organizations.append(item)
         seen.add(org.id)
     for member, org in memberships:
-        if org.id not in seen:
-            organizations.append({"id": org.id, "name": org.name, "slug": org.slug, "role": member.role})
+        if org.id not in seen and org.approval_status == "approved":
+            organizations.append({"id": org.id, "name": org.name, "slug": org.slug, "role": member.role, "approval_status": org.approval_status, "review_note": org.review_note})
             seen.add(org.id)
     return {
         "user_id": current_user.id,
         "username": current_user.username,
         "is_pioneer": True,
+        "is_platform_admin": bool(current_user.username and current_user.username.lstrip("@").lower() == settings.PLATFORM_ADMIN_PI_USERNAME),
         "organizations": organizations,
+        "organization_applications": applications,
     }
 
 
-@router.get("/me/submissions", response_model=list[SubmissionRead])
+
+
+def _require_platform_admin(user: User) -> None:
+    """Only the Pi-verified account configured by the server may review applications."""
+    configured = settings.PLATFORM_ADMIN_PI_USERNAME
+    if not configured or not user.username or user.username.lstrip("@").lower() != configured:
+        raise HTTPException(status_code=403, detail="Platform administrator access required")
+
+
+@router.get("/admin/organization-applications")
+def list_organization_applications(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_platform_admin(current_user)
+    rows = (
+        db.query(Organization, User)
+        .join(User, User.id == Organization.owner_id)
+        .order_by(Organization.created_at.asc())
+        .all()
+    )
+    return [{
+        "id": org.id, "name": org.name, "slug": org.slug,
+        "description": org.description, "owner_id": org.owner_id,
+        "owner_username": owner.username, "approval_status": org.approval_status,
+        "review_note": org.review_note, "created_at": org.created_at,
+        "reviewed_at": org.reviewed_at,
+    } for org, owner in rows]
+
+
+@router.post("/admin/organization-applications/{organization_id}/decision")
+def decide_organization_application(
+    organization_id: str,
+    payload: SubmissionReview,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_platform_admin(current_user)
+    organization = db.get(Organization, organization_id)
+    if organization is None:
+        raise HTTPException(status_code=404, detail="Organization application not found")
+    if organization.approval_status != "pending":
+        raise HTTPException(status_code=409, detail="This application has already been reviewed")
+    organization.approval_status = payload.decision
+    organization.review_note = payload.review_note
+    organization.reviewed_by_id = current_user.id
+    organization.reviewed_at = datetime.now(timezone.utc)
+    if payload.decision == "approved":
+        membership = db.query(OrganizationMember).filter_by(
+            organization_id=organization.id, user_id=organization.owner_id
+        ).first()
+        if membership is None:
+            db.add(OrganizationMember(organization_id=organization.id, user_id=organization.owner_id, role="owner"))
+    db.commit()
+    db.refresh(organization)
+    return {"id": organization.id, "approval_status": organization.approval_status, "review_note": organization.review_note, "reviewed_at": organization.reviewed_at}
+\n\n@router.get("/me/submissions", response_model=list[SubmissionRead])
 def list_my_submissions(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
