@@ -73,6 +73,7 @@ def list_organizations(
     return (
         db.query(Organization)
         .outerjoin(OrganizationMember, OrganizationMember.organization_id == Organization.id)
+        .filter(Organization.approval_status == "approved")
         .filter(
             (Organization.owner_id == current_user.id)
             | (OrganizationMember.user_id == current_user.id)
@@ -489,7 +490,7 @@ def get_workspace_context(
         "user_id": current_user.id,
         "username": current_user.username,
         "is_pioneer": True,
-        "is_platform_admin": bool(current_user.username and current_user.username.lstrip("@").lower() == settings.PLATFORM_ADMIN_PI_USERNAME),
+        "is_platform_admin": bool(settings.PLATFORM_ADMIN_PI_UID and current_user.pi_uid == settings.PLATFORM_ADMIN_PI_UID),
         "organizations": organizations,
         "organization_applications": applications,
     }
@@ -499,8 +500,8 @@ def get_workspace_context(
 
 def _require_platform_admin(user: User) -> None:
     """Only the Pi-verified account configured by the server may review applications."""
-    configured = settings.PLATFORM_ADMIN_PI_USERNAME
-    if not configured or not user.username or user.username.lstrip("@").lower() != configured:
+    configured = settings.PLATFORM_ADMIN_PI_UID
+    if not configured or user.pi_uid != configured:
         raise HTTPException(status_code=403, detail="Platform administrator access required")
 
 
@@ -551,7 +552,37 @@ def decide_organization_application(
     db.commit()
     db.refresh(organization)
     return {"id": organization.id, "approval_status": organization.approval_status, "review_note": organization.review_note, "reviewed_at": organization.reviewed_at}
-\n\n@router.get("/me/submissions", response_model=list[SubmissionRead])
+
+
+@router.post("/organizations/{organization_id}/resubmit", response_model=OrganizationRead)
+def resubmit_organization_application(
+    organization_id: str,
+    payload: OrganizationCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    organization = db.get(Organization, organization_id)
+    if organization is None or organization.owner_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Organization application not found")
+    if organization.approval_status != "rejected":
+        raise HTTPException(status_code=409, detail="Only rejected applications can be resubmitted")
+    organization.name = payload.name.strip()
+    organization.slug = payload.slug
+    organization.description = payload.description
+    organization.approval_status = "pending"
+    organization.review_note = None
+    organization.reviewed_by_id = None
+    organization.reviewed_at = None
+    try:
+        db.commit()
+        db.refresh(organization)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="That organization slug is already in use")
+    return organization
+
+
+@router.get("/me/submissions", response_model=list[SubmissionRead])
 def list_my_submissions(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
