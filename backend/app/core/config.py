@@ -39,7 +39,7 @@ class Settings:
     # Pi Network settings
     PI_APP_ID: str = os.getenv("PI_APP_ID", "6b0c8250ea735bb5a10b4f00")
     PI_NETWORK_API_KEY: Optional[str] = os.getenv("PI_NETWORK_API_KEY")
-    PLATFORM_ADMIN_PI_USERNAME: str = os.getenv("PLATFORM_ADMIN_PI_USERNAME", "samuelsammo1").strip().lstrip("@").lower()
+    PLATFORM_ADMIN_PI_UID: Optional[str] = os.getenv("PLATFORM_ADMIN_PI_UID")
 
     # Frontend settings
     FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
