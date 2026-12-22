@@ -17,6 +17,7 @@ def upgrade() -> None:
     op.add_column("organizations", sa.Column("review_note", sa.Text(), nullable=True))
     op.add_column("organizations", sa.Column("reviewed_by_id", sa.String(), nullable=True))
     op.add_column("organizations", sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True))
+    op.alter_column("organizations", "approval_status", server_default="pending")
     op.create_index("ix_organizations_approval_status", "organizations", ["approval_status"])
     op.create_foreign_key("fk_organizations_reviewed_by_id_users", "organizations", "users", ["reviewed_by_id"], ["id"], ondelete="RESTRICT")
     # Existing organizations retain access; only new applications require review.
