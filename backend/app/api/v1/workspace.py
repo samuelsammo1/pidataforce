@@ -1,6 +1,7 @@
 """Authenticated organization, project, dataset and task endpoints."""
 
 from datetime import datetime, timezone
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import and_
@@ -31,6 +32,7 @@ from app.schemas.workspace import (
 )
 
 router = APIRouter(prefix="/workspace", tags=["Workspace"])
+logger = logging.getLogger(__name__)
 
 
 def _organization_access(db: Session, organization_id: str, user: User) -> Organization:
@@ -486,11 +488,20 @@ def get_workspace_context(
         if org.id not in seen and org.approval_status == "approved":
             organizations.append({"id": org.id, "name": org.name, "slug": org.slug, "role": member.role, "approval_status": org.approval_status, "review_note": org.review_note})
             seen.add(org.id)
+    is_platform_admin = bool(
+        settings.PLATFORM_ADMIN_PI_UID
+        and current_user.pi_uid == settings.PLATFORM_ADMIN_PI_UID
+    )
+    logger.info(
+        "ADMIN CHECK: configured=%s, user_matches=%s",
+        bool(settings.PLATFORM_ADMIN_PI_UID),
+        is_platform_admin,
+    )
     return {
         "user_id": current_user.id,
         "username": current_user.username,
         "is_pioneer": True,
-        "is_platform_admin": bool(settings.PLATFORM_ADMIN_PI_UID and current_user.pi_uid == settings.PLATFORM_ADMIN_PI_UID),
+        "is_platform_admin": is_platform_admin,
         "organizations": organizations,
         "organization_applications": applications,
     }
