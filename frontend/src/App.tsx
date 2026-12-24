@@ -57,6 +57,10 @@ export const App: React.FC = () => {
     return <PrivacyPolicy />;
   }
 
+  if (window.location.pathname === '/terms') {
+    return <TermsAndConditions />;
+  }
+
   if (authenticated) {
     return (
       <div>
