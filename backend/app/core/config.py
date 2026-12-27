@@ -39,6 +39,8 @@ class Settings:
     # Pi Network settings
     PI_APP_ID: str = os.getenv("PI_APP_ID", "6b0c8250ea735bb5a10b4f00")
     PI_NETWORK_API_KEY: Optional[str] = os.getenv("PI_NETWORK_API_KEY")
+    PI_APP_WALLET_SECRET: Optional[str] = os.getenv("PI_APP_WALLET_SECRET")
+    PI_APP_WALLET_PUBLIC_KEY: Optional[str] = os.getenv("PI_APP_WALLET_PUBLIC_KEY")
 
     # Frontend settings
     FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
