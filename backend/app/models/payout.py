@@ -3,7 +3,6 @@ import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, DateTime, ForeignKey, Numeric, Text, UniqueConstraint
 from app.db.session import Base
-
 class TaskPayout(Base):
     __tablename__ = "task_payouts"
     __table_args__ = (UniqueConstraint("submission_id", name="uq_task_payout_submission"),)
