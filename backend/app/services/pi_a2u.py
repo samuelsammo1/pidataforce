@@ -29,19 +29,19 @@ async def submit_a2u(*, recipient_uid: str, amount: Decimal, memo: str, metadata
             raise PiA2UError("App wallet public key does not match the configured secret seed")
         headers = _api_headers()
         async with httpx.AsyncClient(timeout=25.0) as client:
-            # Pi's A2U create endpoint accepts a flat payment object (not {"payment": {...}}).
+            # Pi official backend SDK wraps A2U fields in a top-level "payment" object.
             created = await client.post(
                 f"{PI_API}/payments",
                 headers=headers,
-                json={"amount": float(amount), "memo": memo[:120], "metadata": metadata, "uid": recipient_uid},
+                json={"payment": {"amount": float(amount), "memo": memo[:120], "metadata": metadata, "uid": recipient_uid}},
             )
             if created.status_code not in (200, 201):
                 raise PiA2UError(f"Pi payment creation failed: HTTP {created.status_code}")
             payment = created.json()
             payment_id = payment.get("identifier")
-            recipient = payment.get("recipient")
+            recipient = payment.get("to_address")
             if not payment_id or not recipient:
-                raise PiA2UError("Pi A2U response did not include payment identifier and recipient address")
+                raise PiA2UError("Pi A2U response did not include payment identifier and to_address")
             # Pi recommends loading the app account immediately before every transaction.
             horizon = Server(PI_HORIZON)
             account = horizon.load_account(settings.PI_APP_WALLET_PUBLIC_KEY)
