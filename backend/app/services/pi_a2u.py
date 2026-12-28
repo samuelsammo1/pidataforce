@@ -1,43 +1,84 @@
-"""Pi Network Testnet App-to-User payouts using the documented three-step flow."""
+"""Pi Network A2U payouts on Testnet."""
 from decimal import Decimal
 import httpx
-from stellar_sdk import Asset, Keypair, Memo, Server, TransactionBuilder
+from stellar_sdk import Asset, Keypair, Memo, Network, Server, TransactionBuilder
 from app.core.config import settings
+
 PI_API = "https://api.minepi.com/v2"
 PI_HORIZON = "https://api.testnet.minepi.com"
-NETWORK_PASSPHRASE = "Pi Testnet"
-class PiA2UError(Exception): pass
-def _headers():
-    if not settings.PI_NETWORK_API_KEY: raise PiA2UError("PI_NETWORK_API_KEY is not configured")
+PI_NETWORK = "Pi Testnet"
+
+class PiA2UError(Exception):
+    pass
+
+def _api_headers():
+    if not settings.PI_NETWORK_API_KEY:
+        raise PiA2UError("PI_NETWORK_API_KEY is not configured")
     return {"Authorization": f"Key {settings.PI_NETWORK_API_KEY}", "Content-Type": "application/json"}
-def _wallet():
-    secret, public = settings.PI_APP_WALLET_SECRET, settings.PI_APP_WALLET_PUBLIC_KEY
-    if not secret or not public: raise PiA2UError("Testnet app wallet credentials are not configured")
-    keypair = Keypair.from_secret(secret)
-    if keypair.public_key != public: raise PiA2UError("App wallet public key does not match its secret seed")
-    return keypair
-def _api(method, path, body=None):
-    try: response = httpx.request(method, f"{PI_API}{path}", headers=_headers(), json=body, timeout=30)
-    except httpx.RequestError as exc: raise PiA2UError(f"Pi API request failed: {type(exc).__name__}") from exc
-    if response.status_code not in (200, 201): raise PiA2UError(f"Pi API returned HTTP {response.status_code}: {response.text[:250]}")
-    return response.json()
-def create_and_submit_a2u(*, uid: str, amount: Decimal, memo: str, metadata: dict) -> tuple[str, str]:
+
+async def submit_a2u(*, recipient_uid: str, amount: Decimal, memo: str, metadata: dict) -> tuple[str, str]:
+    """Create an A2U payment, submit its signed Testnet transaction, then complete it."""
     amount = Decimal(amount)
-    if amount <= 0 or amount.as_tuple().exponent < -7: raise PiA2UError("Amount must be positive and have at most 7 decimal places")
-    _wallet()
-    created = _api("POST", "/payments", {"payment": {"amount": float(amount), "memo": memo[:120], "metadata": metadata, "uid": uid}})
-    payment_id, recipient = created.get("identifier"), created.get("to_address")
-    if not payment_id or not recipient: raise PiA2UError("Pi API did not return payment identifier and recipient address")
-    server, keypair = Server(PI_HORIZON), _wallet()
-    account = server.load_account(keypair.public_key)
-    tx = (TransactionBuilder(source_account=account, network_passphrase=NETWORK_PASSPHRASE, base_fee=server.fetch_base_fee())
-          .append_payment_op(destination=recipient, asset=Asset.native(), amount=format(amount, "f"))
-          .add_memo(Memo.text(payment_id)).set_timeout(180).build())
-    tx.sign(keypair)
-    submitted = server.submit_transaction(tx)
-    txid = submitted.get("id")
-    if not txid: raise PiA2UError("Pi Testnet did not return a transaction hash")
-    completed = _api("POST", f"/payments/{payment_id}/complete", {"txid": txid})
-    flags = completed.get("status") or {}
-    if not flags.get("transaction_verified") or not flags.get("developer_completed"): raise PiA2UError(f"Pi did not confirm completed payout (txid {txid}); reconcile before retrying")
-    return payment_id, txid
+    if amount <= 0 or amount.as_tuple().exponent < -7:
+        raise PiA2UError("Payout must be positive and use no more than 7 decimal places")
+    if not settings.PI_APP_WALLET_SECRET or not settings.PI_APP_WALLET_PUBLIC_KEY:
+        raise PiA2UError("Testnet app wallet credentials are not configured")
+    try:
+        keypair = Keypair.from_secret(settings.PI_APP_WALLET_SECRET)
+        if keypair.public_key != settings.PI_APP_WALLET_PUBLIC_KEY:
+            raise PiA2UError("App wallet public key does not match the configured secret seed")
+        headers = _api_headers()
+        async with httpx.AsyncClient(timeout=25.0) as client:
+            # Pi's A2U create endpoint accepts a flat payment object (not {"payment": {...}}).
+            created = await client.post(
+                f"{PI_API}/payments",
+                headers=headers,
+                json={"amount": float(amount), "memo": memo[:120], "metadata": metadata, "uid": recipient_uid},
+            )
+            if created.status_code not in (200, 201):
+                raise PiA2UError(f"Pi payment creation failed: HTTP {created.status_code}")
+            payment = created.json()
+            payment_id = payment.get("identifier")
+            recipient = payment.get("recipient")
+            if not payment_id or not recipient:
+                raise PiA2UError("Pi A2U response did not include payment identifier and recipient address")
+            # Pi recommends loading the app account immediately before every transaction.
+            horizon = Server(PI_HORIZON)
+            account = horizon.load_account(settings.PI_APP_WALLET_PUBLIC_KEY)
+            fee = horizon.fetch_base_fee()
+            timebounds = horizon.fetch_timebounds(180)
+            transaction = (
+                TransactionBuilder(
+                    source_account=account,
+                    network_passphrase=PI_NETWORK,
+                    base_fee=fee,
+                    v1=True,
+                )
+                .append_payment_op(destination=recipient, asset=Asset.native(), amount=format(amount, "f"))
+                .add_memo(Memo.text(payment_id))
+                .set_timeout(180)
+                .build()
+            )
+            transaction.sign(keypair)
+            submitted = horizon.submit_transaction(transaction)
+            txid = submitted.get("id")
+            if not txid:
+                raise PiA2UError("Pi Testnet did not return a transaction hash")
+            completed = await client.post(
+                f"{PI_API}/payments/{payment_id}/complete",
+                headers=headers,
+                json={"txid": txid},
+            )
+            if completed.status_code != 200:
+                # Transaction is already on-chain. Do not retry the transfer; reconcile this payment.
+                raise PiA2UError(f"Transaction {txid} was submitted but Pi completion failed (HTTP {completed.status_code}); reconciliation required")
+            final_payment = completed.json()
+            state = final_payment.get("status") or {}
+            if not state.get("transaction_verified") or not state.get("developer_completed"):
+                raise PiA2UError("Pi did not confirm the transaction as verified and developer-completed")
+            return payment_id, txid
+    except PiA2UError:
+        raise
+    except Exception as exc:
+        # Do not leak secret seed, API key, or raw request headers through exception text.
+        raise PiA2UError(f"Pi Testnet payout failed ({type(exc).__name__}); check payout reconciliation before retrying") from None
