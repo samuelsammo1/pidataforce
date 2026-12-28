@@ -40,8 +40,17 @@ async def submit_a2u(*, recipient_uid: str, amount: Decimal, memo: str, metadata
             payment = created.json()
             payment_id = payment.get("identifier")
             recipient = payment.get("to_address")
-            if not payment_id or not recipient:
-                raise PiA2UError("Pi A2U response did not include payment identifier and to_address")
+            payment_network = payment.get("network")
+            from_address = payment.get("from_address")
+            response_amount = payment.get("amount")
+            if not payment_id or not recipient or not payment_network or not from_address or response_amount is None:
+                raise PiA2UError("Pi A2U response is missing required payment, network, or wallet fields")
+            if not str(payment_network).startswith("Pi Testnet"):
+                raise PiA2UError("Refusing payout: Pi returned a non-Testnet payment network")
+            if from_address != settings.PI_APP_WALLET_PUBLIC_KEY:
+                raise PiA2UError("Refusing payout: Pi payment source does not match the configured Testnet app wallet")
+            if Decimal(str(response_amount)) != amount:
+                raise PiA2UError("Refusing payout: Pi payment amount differs from the approved ledger amount")
             # Pi recommends loading the app account immediately before every transaction.
             horizon = Server(PI_HORIZON)
             account = horizon.load_account(settings.PI_APP_WALLET_PUBLIC_KEY)
