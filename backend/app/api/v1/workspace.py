@@ -470,6 +470,54 @@ def review_submission(
     return submission
 
 
+@router.post("/payouts/{payout_id}/send")
+async def send_task_payout(
+    payout_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Send one approved Testnet payout; ambiguous failures require manual reconciliation."""
+    payout = db.query(TaskPayout).filter(TaskPayout.id == payout_id).with_for_update().first()
+    if payout is None:
+        raise HTTPException(status_code=404, detail="Payout not found")
+    submission = db.get(TaskSubmission, payout.submission_id)
+    claim = db.get(TaskClaim, submission.claim_id)
+    task = db.get(Task, claim.task_id)
+    organization = _task_organization(db, task)
+    if not _can_manage_organization(db, organization.id, current_user):
+        raise HTTPException(status_code=403, detail="Only organization owners and admins can send payouts")
+    if payout.status != "pending":
+        raise HTTPException(status_code=409, detail="Payout is not pending; inspect its ledger status before taking action")
+    contributor = db.get(User, payout.contributor_id)
+    if contributor is None or not contributor.pi_uid:
+        raise HTTPException(status_code=409, detail="Contributor Pi identity is unavailable")
+    payout.status = "processing"
+    payout.error = None
+    db.commit()
+    try:
+        from app.services.pi_a2u import submit_a2u
+        payment_id, txid = await submit_a2u(
+            recipient_uid=contributor.pi_uid,
+            amount=payout.amount,
+            memo=f"PiDataForce task {submission.id}",
+            metadata={"submission_id": submission.id, "payout_id": payout.id},
+        )
+    except Exception as exc:
+        payout = db.query(TaskPayout).filter(TaskPayout.id == payout_id).with_for_update().first()
+        payout.status = "reconciliation_required"
+        payout.error = str(exc)[:1000]
+        db.commit()
+        raise HTTPException(status_code=502, detail="Payout could not be confirmed. It is locked for reconciliation; do not retry or send manually.") from None
+    payout = db.query(TaskPayout).filter(TaskPayout.id == payout_id).with_for_update().first()
+    payout.pi_payment_id = payment_id
+    payout.txid = txid
+    payout.status = "paid"
+    payout.paid_at = datetime.now(timezone.utc)
+    payout.error = None
+    db.commit()
+    return {"id": payout.id, "status": payout.status, "amount": str(payout.amount), "pi_payment_id": payment_id, "txid": txid}
+
+
 @router.get("/me/payouts")
 def list_my_payouts(
     db: Session = Depends(get_db),
