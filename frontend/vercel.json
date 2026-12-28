@@ -15,6 +15,10 @@
     {
       "source": "/api/(.*)",
       "destination": "https://pidataforce.onrender.com/$1"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ]
 }

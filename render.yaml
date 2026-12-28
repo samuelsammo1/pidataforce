@@ -1,0 +1,29 @@
+# Render Blueprint for PiDataForce (free prototype deployment)
+services:
+  - type: web
+    name: pidataforce
+    runtime: python
+    plan: free
+    region: frankfurt
+    rootDir: backend
+    buildCommand: pip install . && alembic upgrade head
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: pidataforce-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: PI_APP_ID
+        value: 6b0c8250ea735bb5a10b4f00
+      - key: FRONTEND_URL
+        value: https://pidataforce-platform.vercel.app
+
+databases:
+  - name: pidataforce-db
+    databaseName: pidataforce
+    user: pidataforce
+    plan: free
+    region: frankfurt
