@@ -5,7 +5,7 @@ from sqlalchemy import Column, String, DateTime, ForeignKey, Numeric, Text, Uniq
 from app.db.session import Base
 class TaskPayout(Base):
     __tablename__ = "task_payouts"
-    __table_args__ = (UniqueConstraint("submission_id", name="uq_task_payout_submission"),)
+    __table_args__ = (UniqueConstraint("submission_id", name="uq_task_payout_submission"), UniqueConstraint("pi_payment_id", name="uq_task_payout_pi_payment"), UniqueConstraint("txid", name="uq_task_payout_txid")) ,
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     submission_id = Column(String, ForeignKey("task_submissions.id", ondelete="RESTRICT"), nullable=False, index=True)
     contributor_id = Column(String, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
