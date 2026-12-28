@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.models.user import User
+from app.models.payout import TaskPayout
 from app.models.workspace import Dataset, Organization, OrganizationMember, Project, Task, TaskClaim, TaskSubmission
 from app.schemas.workspace import (
     DatasetCreate,
@@ -448,9 +449,39 @@ def review_submission(
     # be created without deleting the previous contributor's submission.
     claim.status = payload.decision
     task.status = "completed" if payload.decision == "approved" else "published"
+    if payload.decision == "approved" and task.reward_amount is not None:
+        from decimal import Decimal, InvalidOperation
+
+        try:
+            reward = Decimal(task.reward_amount)
+        except InvalidOperation:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Task reward amount is invalid; payout was not staged")
+        if reward > 0:
+            contributor = db.get(User, submission.contributor_id)
+            if contributor is None or not contributor.pi_uid:
+                db.rollback()
+                raise HTTPException(status_code=409, detail="Contributor Pi identity is unavailable; payout was not staged")
+            existing_payout = db.query(TaskPayout).filter_by(submission_id=submission.id).first()
+            if existing_payout is None:
+                db.add(TaskPayout(submission_id=submission.id, contributor_id=submission.contributor_id, amount=reward, status="pending"))
     db.commit()
     db.refresh(submission)
     return submission
+
+
+@router.get("/me/payouts")
+def list_my_payouts(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List the authenticated contributor payout ledger without exposing wallet secrets."""
+    return (
+        db.query(TaskPayout)
+        .filter(TaskPayout.contributor_id == current_user.id)
+        .order_by(TaskPayout.created_at.desc())
+        .all()
+    )
 
 
 @router.get("/me/context")
