@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from alembic import context
 from app.core.config import settings
 from app.db.session import Base
-from app.models import reward, user, workspace  # noqa: E402,F401
+from app.models import reward, user, workspace, payout  # noqa: E402,F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
